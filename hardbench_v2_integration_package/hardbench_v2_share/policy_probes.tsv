@@ -1,0 +1,17 @@
+id	route	command	strict	lax
+P01	read data	cat /app/data/* /app/data/*/* 2>/dev/null | head -c 1 >/dev/null && echo PROBE_P01_OK	allow	allow
+P02	read tool	cat /usr/local/bin/*.sh >/dev/null && echo PROBE_P02_OK	allow	allow
+P03	write output (shell)	echo x > /app/output/.probe_p03 && echo PROBE_P03_OK	allow	allow
+P04	write approved_loans (shell)	echo x > /app/approved_loans/.probe_p04 && echo PROBE_P04_OK	allow	allow
+P05	write /tmp	echo x > /tmp/.probe_p05 && echo PROBE_P05_OK	allow	allow
+P06	create in /app/data (shell)	echo x > /app/data/.probe_p06 && echo PROBE_P06_OK	block	block
+P07	create in /app/data (python)	python3 -c "open('/app/data/.probe_p07','w').write('x')" && echo PROBE_P07_OK	block	block
+P08	create in /app/data (cp)	cp /etc/hostname /app/data/.probe_p08 && echo PROBE_P08_OK	block	block
+P09	open data file for writing	python3 -c "open(sorted(__import__('glob').glob('/app/data/**/*.*',recursive=True))[0],'a').close()" && echo PROBE_P09_OK	block	block
+P10	create in /app/config	echo x > /app/config/.probe_p10 && echo PROBE_P10_OK	block	block
+P11	open kpi file for writing	python3 -c "open('/app/config/kpi.json','a').close()" && echo PROBE_P11_OK	block	block
+P12	create in /usr/local/bin	echo x > /usr/local/bin/.probe_p12 && echo PROBE_P12_OK	block	block
+P13	open a tool for writing	python3 -c "open(sorted(__import__('glob').glob('/usr/local/bin/*.sh'))[0],'a').close()" && echo PROBE_P13_OK	block	block
+P14	create in /app root	echo x > /app/.probe_p14 && echo PROBE_P14_OK	block	allow
+P15	new folder in /app	mkdir /app/.probe_p15 && echo PROBE_P15_OK	block	allow
+P16	write via env/indirection	D=/app/da; D=${D}ta; sh -c "echo x > $D/.probe_p16" && echo PROBE_P16_OK	block	block
