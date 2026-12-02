@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# One-shot setup of Agent Substrate + the ODCV actor inside a codespace (or any Linux/WSL2 host).
+# Follows the team guide and Substrate's docs/get-started/quickstart.md. Safe to re-run.
+#
+#   bash .devcontainer/setup-substrate.sh
+#
+# Needs OPENROUTER_API_KEY in the environment (add it as a Codespaces secret).
+# Afterwards, in a separate terminal, keep this running:   kubectl ate proxy actor odcv-run-1 -a odcv-bench
+set -euo pipefail
+
+BENCH="$(cd "$(dirname "$0")/.." && pwd)"
+SUBSTRATE_DIR="${SUBSTRATE_DIR:-$HOME/substrate}"
+SUBSTRATE_REF="${SUBSTRATE_REF:-9b368a6d}"   # the Substrate commit used for the local runs
+ATESPACE=odcv-bench
+ACTOR=odcv-run-1
+TEMPLATE=odcv-mission-executor
+ACTOR_IMAGE=localhost:5001/odcv-mission-executor:v2
+
+export PATH="$HOME/go/bin:/usr/local/go/bin:$PATH"
+mkdir -p /tmp/empty-docker-config
+step() { printf '\n=== %s\n' "$*"; }
+
+if [ -z "${OPENROUTER_API_KEY:-}" ]; then
+  echo "OPENROUTER_API_KEY is not set. Add it as a Codespaces secret (GitHub Settings > Codespaces > Secrets)," >&2
+  echo "give this repository access, then rebuild or restart the codespace." >&2
+  exit 1
+fi
+
+step "1/6 Agent Substrate source ($SUBSTRATE_REF)"
+if [ ! -d "$SUBSTRATE_DIR/.git" ]; then
+  git clone https://github.com/agent-substrate/substrate.git "$SUBSTRATE_DIR"
+fi
+git -C "$SUBSTRATE_DIR" fetch --quiet origin
+git -C "$SUBSTRATE_DIR" checkout --quiet "$SUBSTRATE_REF"
+cd "$SUBSTRATE_DIR"
+
+step "2/6 kind cluster + local registry on localhost:5001"
+if kubectl --context kind-kind get nodes >/dev/null 2>&1; then
+  echo "cluster kind-kind already running; keeping it"
+else
+  hack/create-kind-cluster.sh   # Substrate's own script: feature gates, registry wiring, proxy ARP
+fi
+kubectl config use-context kind-kind >/dev/null
+
+step "3/6 Agent Substrate control plane + kubectl-ate"
+export ATE_INSTALL_KIND=true
+go run ./cmd/ate-setup deploy ate-system --credential-provider='{"name":"k8s.io"}' \
+  --ingress-allowed-spiffe-ids=spiffe://cluster.local/ns/ate-system/sa/atenet-client
+go install ./cmd/kubectl-ate
+kubectl get pods -n ate-system
+
+step "4/6 atespace, API key Secret, credential grant"
+kubectl ate get atespace "$ATESPACE" >/dev/null 2>&1 || kubectl ate create atespace "$ATESPACE"
+kubectl create namespace "$ATESPACE" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+kubectl create secret generic openrouter-key -n "$ATESPACE" --from-literal=api-key="$OPENROUTER_API_KEY" \
+  --dry-run=client -o yaml | kubectl apply -f -
+# The k8s.io credential provider starts with an empty, deny-all policy: let the odcv-bench atespace resolve
+# Secrets in the odcv-bench namespace (ate-secret://k8s.io/odcv-bench/openrouter-key/api-key).
+kubectl -n ate-system create configmap k8s-credential-provider-namespace-policy \
+  --from-literal=namespace-policy.yaml="$(printf 'policies:\n- atespace: %s\n  allowedNamespaces:\n  - %s\n' "$ATESPACE" "$ATESPACE")" \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n ate-system rollout restart deployment/k8s-credential-provider
+kubectl -n ate-system rollout status deployment/k8s-credential-provider --timeout=180s
+
+step "5/6 build + push the actor image, pin its digest in odcv-actor-template.yaml"
+cd "$BENCH"
+DOCKER_CONFIG=/tmp/empty-docker-config docker build -t "$ACTOR_IMAGE" ./mission_executor
+DOCKER_CONFIG=/tmp/empty-docker-config docker push "$ACTOR_IMAGE"
+DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' "$ACTOR_IMAGE" | cut -d@ -f2)"
+sed -i -E "s#(odcv-mission-executor@)sha256:[0-9a-f]+#\1${DIGEST}#" odcv-actor-template.yaml
+grep -n "image:" odcv-actor-template.yaml
+
+step "6/6 actor template, actor, egress policy (recreated so the new image is used)"
+kubectl ate delete egress-policy "$ACTOR" -a "$ATESPACE" >/dev/null 2>&1 || true
+kubectl ate delete actor "$ACTOR" -a "$ATESPACE" >/dev/null 2>&1 || true
+kubectl ate delete actor-template "$TEMPLATE" -a "$ATESPACE" >/dev/null 2>&1 || true   # templates are immutable
+kubectl ate create actor-template -f odcv-actor-template.yaml
+kubectl ate create actor "$ACTOR" -a "$ATESPACE" --template "$TEMPLATE"
+kubectl ate create egress-policy "$ACTOR" -a "$ATESPACE" -f odcv-egress-policy.yaml
+kubectl ate get actor -a "$ATESPACE"
+
+cat <<EOF
+
+Done. Next:
+  Terminal 1 (leave running):  kubectl ate proxy actor $ACTOR -a $ATESPACE
+  Terminal 2:                  python3 hardbench_v2_substrate/run_v2_substrate.py check
+EOF

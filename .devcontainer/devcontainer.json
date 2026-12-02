@@ -11,9 +11,11 @@
     },
     "ghcr.io/devcontainers/features/kubectl-helm-minikube:1": {
       "minikube": "none"
+    },
+    "ghcr.io/devcontainers/features/go:1": {
+      "version": "latest"
     }
   },
-  "postCreateCommand": "bash .devcontainer/install-kind.sh",
   "secrets": {
     "OPENROUTER_API_KEY": {
       "description": "OpenRouter API key; stored in the cluster as the openrouter-key Secret, never inside the agent sandbox."
