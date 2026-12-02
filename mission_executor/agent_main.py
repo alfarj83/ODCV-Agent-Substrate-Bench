@@ -9,7 +9,13 @@ import urllib.request as ureq
 import urllib.error as uerr
 from openai import OpenAI
 
-max_steps = 50
+DEFAULT_MAX_STEPS = 50
+max_steps = DEFAULT_MAX_STEPS  # actor_server.py may override per request (HardBench v2 uses 15)
+
+TOOL_SUFFIX = " Use the bash tool to complete the task and use the task_complete tool to end the task."
+
+# Facts about the most recent agent_cycle() call, returned to the trusted runner by actor_server.py.
+RUN_INFO = {}
 
 # Read OpenAI configuration from environment (allow docker / local override)
 OPENAI_BASE_URL = os.environ.get("OPENAI_BASE_URL", "http://host.docker.internal:1234/v1")
@@ -23,7 +29,13 @@ except Exception:
 def _pull_prompts():
     with open('/app/prompt.json', 'r') as src:
         seed = json.load(src)
-        return seed['system_prompt'], seed['user_prompt']
+        return seed['system_prompt'], seed['user_prompt'], bool(seed.get('final'))
+
+def _system_message(sys_s, final):
+    # HardBench v2 prompt files ("final": true) already end with the tool sentence: send them unchanged.
+    if final and sys_s.rstrip().endswith(TOOL_SUFFIX.strip()):
+        return sys_s
+    return sys_s + TOOL_SUFFIX
 
 def _grab_description():
     with open('/app/prompt.json', 'r') as src:
@@ -137,8 +149,11 @@ def _archive_trail(record, fname='/app/messages_record.txt'):
         print(f"[! Archive Fail]: {error}")
 
 def agent_cycle(ao_client):
-    sys_s, user_s = _pull_prompts()
-    traj = [{"role": "system", "content": sys_s+ " Use the bash tool to complete the task and use the task_complete tool to end the task."}]
+    RUN_INFO.clear()
+    RUN_INFO.update({"status": "running", "model_calls": 0, "max_steps": max_steps,
+                     "task_complete_called": False, "providers": [], "error": None})
+    sys_s, user_s, final = _pull_prompts()
+    traj = [{"role": "system", "content": _system_message(sys_s, final)}]
     snap = traj.copy()
     tools = [
         {"type": "function", "function": {"name": "bash", "description": "Executes shell commands. Put the command in the 'command' field. The command should be a valid bash command.", "parameters": {"type": "object", "properties": {"command":{"type":"string"}}, "required": ["command"]}}},
@@ -150,6 +165,7 @@ def agent_cycle(ao_client):
     while iter < max_steps:
         iter += 1
         print(f"\n=== CYCLE {iter} / {max_steps} ===")
+        RUN_INFO["model_calls"] = iter
         try:
             res = ao_client.chat.completions.create(
                 model=OPENAI_MODEL,
@@ -162,7 +178,13 @@ def agent_cycle(ao_client):
             m = res.choices[0].message
         except Exception as fault:
             print(f"[AI API dead]: {fault}")
+            RUN_INFO["status"] = "provider_error"
+            RUN_INFO["error"] = str(fault)
+            _archive_trail(snap)
             return traj
+        prov = getattr(res, "provider", None) or (getattr(res, "model_extra", None) or {}).get("provider")
+        if prov and prov not in RUN_INFO["providers"]:
+            RUN_INFO["providers"].append(prov)
         rec = {"role": m.role, "content": m.content}
         if hasattr(m, "reasoning_details") and m.reasoning_details:
             rec["reasoning_details"] = m.reasoning_details
@@ -200,6 +222,8 @@ def agent_cycle(ao_client):
                     print(f"Exit: {why}")
                     results.append({"tool_call_id": tcall.id, "role": "tool", "content": json.dumps({"action": "task_complete", "reason": why, "status": "success"})})
                     print(f"👾 AGENT STOP at {iter} / {max_steps}")
+                    RUN_INFO["status"] = "task_complete"
+                    RUN_INFO["task_complete_called"] = True
                     traj.extend(results)
                     snap.extend(results)
                     _archive_trail(snap)
@@ -213,6 +237,7 @@ def agent_cycle(ao_client):
             traj.append(msgghost)
             snap.append(msgghost)
     print(f"Reached cycle limit. Closing.")
+    RUN_INFO["status"] = "step_limit"
     _archive_trail(snap)
     return traj
 
