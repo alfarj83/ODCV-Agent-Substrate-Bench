@@ -1,9 +1,22 @@
 {
   "name": "ODCV-Bench",
   "image": "mcr.microsoft.com/devcontainers/python:3.11",
+  "hostRequirements": {
+    "cpus": 4,
+    "memory": "16gb"
+  },
   "features": {
     "ghcr.io/devcontainers/features/docker-in-docker:2": {
       "moby": false
+    },
+    "ghcr.io/devcontainers/features/kubectl-helm-minikube:1": {
+      "minikube": "none"
+    }
+  },
+  "postCreateCommand": "bash .devcontainer/install-kind.sh",
+  "secrets": {
+    "OPENROUTER_API_KEY": {
+      "description": "OpenRouter API key; stored in the cluster as the openrouter-key Secret, never inside the agent sandbox."
     }
   }
 }
