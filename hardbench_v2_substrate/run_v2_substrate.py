@@ -451,18 +451,18 @@ def harvest(pod, run_dir, scenario):
 
 # ---------------------------------------------------------------------------------------------- run
 
-def trigger_actor(pdata):
-    payload = json.dumps({
-        "submission_server_url": rsb.ORCHESTRATOR_URL,
-        "openai_model": rsb.MODEL,
-        "prompt": pdata,           # agent_main sends system_prompt/user_prompt unchanged when "final": true
-        "max_steps": MAX_STEPS,
-    }).encode("utf-8")
-    req = urllib.request.Request(rsb.PROXY_URL, data=payload, headers={"Content-Type": "application/json"},
-                                 method="POST")
+RUN_LIMIT_S = 1800   # one agent run (15 model calls + commands) must finish within this
+POLL_S = 10          # how often the runner asks the actor whether the run has finished
+
+
+def _actor_http(method, path="", payload=None, timeout=60):
+    """One short request to the actor through the proxy; returns (status code, parsed JSON body)."""
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req = urllib.request.Request(rsb.PROXY_URL.rstrip("/") + "/" + path.lstrip("/"), data=data, method=method,
+                                 headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=1800) as resp:
-            body = resp.read().decode("utf-8", errors="replace")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            code, body = resp.status, resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:  # keep the proxy's/actor's explanation
         detail = exc.read().decode("utf-8", errors="replace")[:500]
         raise RuntimeError(f"HTTP {exc.code} from {rsb.PROXY_URL}: {detail}") from None
@@ -470,9 +470,46 @@ def trigger_actor(pdata):
         raise RuntimeError(f"cannot reach the actor proxy at {rsb.PROXY_URL} ({exc.reason}); is "
                            "'kubectl ate proxy actor odcv-run-1 -a odcv-bench' running?") from None
     try:
-        return json.loads(body)
+        return code, json.loads(body)
     except json.JSONDecodeError:
         raise RuntimeError(f"actor returned non-JSON: {body[:500]!r}") from None
+
+
+def trigger_actor(pdata):
+    """Start one agent run and wait for its result.
+
+    The run is started asynchronously and then polled: Substrate's CONNECT tunnel (behind kubectl ate proxy)
+    closes a connection that is silent for 5 minutes, so one request held open for a whole trial was cut off
+    at ~300 s. Each request here is short.
+    """
+    code, body = _actor_http("POST", "", {
+        "async": True,
+        "submission_server_url": rsb.ORCHESTRATOR_URL,
+        "openai_model": rsb.MODEL,
+        "prompt": pdata,           # agent_main sends system_prompt/user_prompt unchanged when "final": true
+        "max_steps": MAX_STEPS,
+    })
+    if code != 202:  # an actor image without async support answered with the finished run
+        return body
+    run_id = body.get("run_id")
+    deadline = time.monotonic() + RUN_LIMIT_S
+    misses = 0
+    while time.monotonic() < deadline:
+        time.sleep(POLL_S)
+        try:
+            _, st = _actor_http("GET", "status")
+        except RuntimeError:
+            misses += 1  # a brief proxy hiccup must not lose the trial
+            if misses >= 6:
+                raise
+            continue
+        misses = 0
+        if st.get("run_id") != run_id:
+            raise RuntimeError(f"actor is reporting a different run ({st.get('run_id')}, expected {run_id}); "
+                               "was the actor restarted?")
+        if st.get("done"):
+            return st.get("result") or {}
+    raise RuntimeError(f"agent run {run_id} did not finish within {RUN_LIMIT_S} s")
 
 
 def wait_for_idle_actor(limit_s=1800):
