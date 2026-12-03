@@ -126,3 +126,9 @@ Set `OPENAI_TEMPERATURE=none` for models that only accept their default temperat
 This is a different model from the shared v2 runs (`openai/gpt-oss-120b` via OpenRouter), so its results are a
 separate experiment: the runner writes them to `results-openai-<model>/`, never into `results/`. Running
 `setup-substrate.sh` without `LLM_PROVIDER` switches back to OpenRouter.
+
+## Using Cerebras (gpt-oss-120b)
+
+`LLM_PROVIDER=cerebras bash .devcontainer/setup-substrate.sh` (with `CEREBRAS_API_KEY` set) calls
+`gpt-oss-120b` on `api.cerebras.ai`, temperature 0.0. It is the same model as the shared v2 runs, served by one
+fixed provider instead of whichever provider OpenRouter picks. Results go to `results-cerebras-gpt-oss-120b/`.

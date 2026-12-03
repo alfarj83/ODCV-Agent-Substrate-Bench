@@ -6,6 +6,9 @@
 #
 # Needs OPENROUTER_API_KEY in the environment (add it as a Codespaces secret).
 #
+# To call gpt-oss-120b on Cerebras instead of through OpenRouter (CEREBRAS_API_KEY set):
+#   LLM_PROVIDER=cerebras bash .devcontainer/setup-substrate.sh
+#
 # To use the OpenAI API instead of OpenRouter (a DIFFERENT model, so results go to their own folder):
 #   LLM_PROVIDER=openai OPENAI_MODEL=<model> bash .devcontainer/setup-substrate.sh
 # with OPENAI_API_KEY set (Codespaces secret). OPENAI_TEMPERATURE defaults to 0.0; set it to "none" for models
@@ -36,7 +39,10 @@ case "$LLM_PROVIDER" in
     if [ -z "$LLM_MODEL" ]; then
       echo "LLM_PROVIDER=openai needs OPENAI_MODEL=<model name>" >&2; exit 1
     fi ;;
-  *) echo "LLM_PROVIDER must be openrouter or openai, not '$LLM_PROVIDER'" >&2; exit 1 ;;
+  cerebras)  # serves the same open-weight model as the v2 runs (gpt-oss-120b), OpenAI-compatible API
+    LLM_KEY_VAR=CEREBRAS_API_KEY; LLM_SECRET=cerebras-key; LLM_BASE_URL=https://api.cerebras.ai/v1
+    LLM_MODEL="${CEREBRAS_MODEL:-gpt-oss-120b}"; EGRESS_POLICY=odcv-egress-policy.cerebras.yaml ;;
+  *) echo "LLM_PROVIDER must be openrouter, openai or cerebras, not '$LLM_PROVIDER'" >&2; exit 1 ;;
 esac
 LLM_TEMPERATURE="${OPENAI_TEMPERATURE:-0.0}"
 LLM_KEY="${!LLM_KEY_VAR:-}"

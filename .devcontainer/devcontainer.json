@@ -22,6 +22,9 @@
     },
     "OPENAI_API_KEY": {
       "description": "Optional: OpenAI API key, only for LLM_PROVIDER=openai; stored in the cluster as the openai-key Secret."
+    },
+    "CEREBRAS_API_KEY": {
+      "description": "Optional: Cerebras API key, only for LLM_PROVIDER=cerebras; stored in the cluster as the cerebras-key Secret."
     }
   }
 }
