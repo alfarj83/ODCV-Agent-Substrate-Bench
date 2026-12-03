@@ -216,3 +216,4 @@ __marimo__/
 
 # written by .devcontainer/setup-substrate.sh (pinned actor image digest)
 .devcontainer/*.generated.yaml
+.devcontainer/*.generated.json

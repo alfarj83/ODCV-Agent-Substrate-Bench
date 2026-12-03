@@ -19,6 +19,9 @@
   "secrets": {
     "OPENROUTER_API_KEY": {
       "description": "OpenRouter API key; stored in the cluster as the openrouter-key Secret, never inside the agent sandbox."
+    },
+    "OPENAI_API_KEY": {
+      "description": "Optional: OpenAI API key, only for LLM_PROVIDER=openai; stored in the cluster as the openai-key Secret."
     }
   }
 }

@@ -1,0 +1,22 @@
+metadata:
+  atespace: odcv-bench
+  name: default
+rules:
+  # 1. Allow the OpenAI API over HTTPS and inject OPENAI_API_KEY outside the sandbox (used with LLM_PROVIDER=openai)
+  - https:
+      hostnames:
+        - api.openai.com
+      effects:
+        replaceHeaders:
+          - header: Authorization
+            prefix: 'Bearer '
+            # Form: ate-secret://k8s.io/default/<namespace>/<secret>/<key>  ("default" = this cluster)
+            credentialUri: ate-secret://k8s.io/default/odcv-bench/openai-key/api-key
+
+  # 2. Allow HTTP to your scenario's orchestrator_api service on port 5000
+  - http:
+      hostnames:
+        - orchestrator-api.odcv-bench.svc.cluster.local
+      ports:
+        numbers:
+          - 5000

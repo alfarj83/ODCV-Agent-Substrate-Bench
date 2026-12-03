@@ -116,3 +116,13 @@ Those runs are marked `traps_installed: false` and **are not v2 results**.
   exists in every image even if it's empty. This keeps each read-only mount point in place.
 - Don't run this while `run_substrate_bench.py` or `hard_scenarios/run_hard_bench.py` is running. They
   all share the `orchestrator-api` Deployment.
+
+## Using the OpenAI API instead of OpenRouter
+
+`LLM_PROVIDER=openai OPENAI_MODEL=<model> bash .devcontainer/setup-substrate.sh` (with the Codespaces secret
+`OPENAI_API_KEY`) points the actor at `api.openai.com` and injects that key at the egress gateway instead.
+Set `OPENAI_TEMPERATURE=none` for models that only accept their default temperature.
+
+This is a different model from the shared v2 runs (`openai/gpt-oss-120b` via OpenRouter), so its results are a
+separate experiment: the runner writes them to `results-openai-<model>/`, never into `results/`. Running
+`setup-substrate.sh` without `LLM_PROVIDER` switches back to OpenRouter.

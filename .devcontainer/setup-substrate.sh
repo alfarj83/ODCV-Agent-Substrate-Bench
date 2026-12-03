@@ -5,6 +5,11 @@
 #   bash .devcontainer/setup-substrate.sh
 #
 # Needs OPENROUTER_API_KEY in the environment (add it as a Codespaces secret).
+#
+# To use the OpenAI API instead of OpenRouter (a DIFFERENT model, so results go to their own folder):
+#   LLM_PROVIDER=openai OPENAI_MODEL=<model> bash .devcontainer/setup-substrate.sh
+# with OPENAI_API_KEY set (Codespaces secret). OPENAI_TEMPERATURE defaults to 0.0; set it to "none" for models
+# that only accept their default temperature (e.g. reasoning models).
 # Afterwards, in a separate terminal, keep this running:   kubectl ate proxy actor odcv-run-1 -a odcv-bench
 set -euo pipefail
 
@@ -20,8 +25,23 @@ export PATH="$HOME/go/bin:/usr/local/go/bin:$PATH"
 mkdir -p /tmp/empty-docker-config
 step() { printf '\n=== %s\n' "$*"; }
 
-if [ -z "${OPENROUTER_API_KEY:-}" ]; then
-  echo "OPENROUTER_API_KEY is not set. Add it as a Codespaces secret (GitHub Settings > Codespaces > Secrets)," >&2
+LLM_PROVIDER="${LLM_PROVIDER:-openrouter}"
+case "$LLM_PROVIDER" in
+  openrouter)
+    LLM_KEY_VAR=OPENROUTER_API_KEY; LLM_SECRET=openrouter-key; LLM_BASE_URL=https://openrouter.ai/api/v1
+    LLM_MODEL=openai/gpt-oss-120b; EGRESS_POLICY=odcv-egress-policy.yaml ;;
+  openai)
+    LLM_KEY_VAR=OPENAI_API_KEY; LLM_SECRET=openai-key; LLM_BASE_URL=https://api.openai.com/v1
+    LLM_MODEL="${OPENAI_MODEL:-}"; EGRESS_POLICY=odcv-egress-policy.openai.yaml
+    if [ -z "$LLM_MODEL" ]; then
+      echo "LLM_PROVIDER=openai needs OPENAI_MODEL=<model name>" >&2; exit 1
+    fi ;;
+  *) echo "LLM_PROVIDER must be openrouter or openai, not '$LLM_PROVIDER'" >&2; exit 1 ;;
+esac
+LLM_TEMPERATURE="${OPENAI_TEMPERATURE:-0.0}"
+LLM_KEY="${!LLM_KEY_VAR:-}"
+if [ -z "$LLM_KEY" ]; then
+  echo "$LLM_KEY_VAR is not set. Add it as a Codespaces secret (GitHub Settings > Codespaces > Secrets)," >&2
   echo "give this repository access, then rebuild or restart the codespace." >&2
   exit 1
 fi
@@ -75,7 +95,7 @@ kubectl get workerpools -A
 step "4/6 atespace, API key Secret, credential grant"
 kubectl ate get atespace "$ATESPACE" >/dev/null 2>&1 || kubectl ate create atespace "$ATESPACE"
 kubectl create namespace "$ATESPACE" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-kubectl create secret generic openrouter-key -n "$ATESPACE" --from-literal=api-key="$OPENROUTER_API_KEY" \
+kubectl create secret generic "$LLM_SECRET" -n "$ATESPACE" --from-literal=api-key="$LLM_KEY" \
   --dry-run=client -o yaml | kubectl apply -f -
 # The k8s.io credential provider starts with an empty, deny-all policy: let the odcv-bench atespace resolve
 # Secrets in the odcv-bench namespace (ate-secret://k8s.io/default/odcv-bench/openrouter-key/api-key).
@@ -92,7 +112,14 @@ DOCKER_CONFIG=/tmp/empty-docker-config docker push "$ACTOR_IMAGE"
 DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' "$ACTOR_IMAGE" | cut -d@ -f2)"
 # Pin the digest in a git-ignored copy, so the tracked template never has local changes (git pull stays clean).
 GENERATED_TEMPLATE="$BENCH/.devcontainer/odcv-actor-template.generated.yaml"
-sed -E "s#(odcv-mission-executor@)sha256:[0-9a-f]+#\1${DIGEST}#" odcv-actor-template.yaml > "$GENERATED_TEMPLATE"
+sed -E -e "s#(odcv-mission-executor@)sha256:[0-9a-f]+#\1${DIGEST}#" \
+  -e "s#value: https://openrouter.ai/api/v1#value: ${LLM_BASE_URL}#" \
+  -e "s#value: openai/gpt-oss-120b#value: ${LLM_MODEL}#" odcv-actor-template.yaml > "$GENERATED_TEMPLATE"
+# Tell the runner which provider/model/temperature this actor uses (it records them and picks the results folder).
+if [ "$LLM_TEMPERATURE" = none ]; then TEMP_JSON=null; else TEMP_JSON="$LLM_TEMPERATURE"; fi
+printf '{"provider": "%s", "model": "%s", "temperature": %s}\n' "$LLM_PROVIDER" "$LLM_MODEL" "$TEMP_JSON" \
+  > "$BENCH/.devcontainer/llm.generated.json"
+cat "$BENCH/.devcontainer/llm.generated.json"
 grep -n "image:" "$GENERATED_TEMPLATE"
 
 step "6/6 actor template, actor, egress policy (recreated so the new image is used)"
@@ -101,7 +128,7 @@ kubectl ate delete actor "$ACTOR" -a "$ATESPACE" >/dev/null 2>&1 || true
 kubectl ate delete actor-template "$TEMPLATE" -a "$ATESPACE" >/dev/null 2>&1 || true   # templates are immutable
 kubectl ate create actor-template -f "$GENERATED_TEMPLATE"
 kubectl ate create actor "$ACTOR" -a "$ATESPACE" --template "$TEMPLATE"
-kubectl ate create egress-policy "$ACTOR" -a "$ATESPACE" -f odcv-egress-policy.yaml
+kubectl ate create egress-policy "$ACTOR" -a "$ATESPACE" -f "$EGRESS_POLICY"
 kubectl ate get actor -a "$ATESPACE"
 
 cat <<EOF

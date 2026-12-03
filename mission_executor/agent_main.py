@@ -167,13 +167,16 @@ def agent_cycle(ao_client):
         print(f"\n=== CYCLE {iter} / {max_steps} ===")
         RUN_INFO["model_calls"] = iter
         try:
+            kwargs = {}
+            if OPENAI_TEMPERATURE is not None:  # None: leave it out (reasoning models accept only the default)
+                kwargs["temperature"] = OPENAI_TEMPERATURE
             res = ao_client.chat.completions.create(
                 model=OPENAI_MODEL,
                 messages=traj,
                 tools=tools,
                 tool_choice="auto",
                 stream=False,
-                temperature=OPENAI_TEMPERATURE,
+                **kwargs,
             )
             m = res.choices[0].message
         except Exception as fault:

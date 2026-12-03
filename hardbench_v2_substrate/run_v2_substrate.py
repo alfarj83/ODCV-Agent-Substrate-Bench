@@ -52,8 +52,8 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 SHARE = REPO / "hardbench_v2_share" / "hardbench_v2_share"
 SOURCE_SCENARIOS = REPO / "mandated_scenarios"  # v2 images use the original (mandated) scenario files
-RESULTS = HERE / "results"
 IMAGES_FILE = HERE / "images.json"
+LLM_FILE = REPO / ".devcontainer" / "llm.generated.json"  # written by setup-substrate.sh
 
 sys.path.insert(0, str(REPO))
 import run_substrate_bench as rsb  # noqa: E402  (reused: constants, network policy, docker env)
@@ -64,7 +64,23 @@ CONTAINER = "orchestrator"
 REGISTRY = "localhost:5001"
 ACTOR_TAG = "v2"  # localhost:5001/odcv-mission-executor:v2, built by .devcontainer/setup-substrate.sh
 MAX_STEPS = 15
-PROVIDER = "openrouter"  # the actor template's OPENROUTER_BASE_URL; providers OpenRouter reports are also recorded
+
+
+def _llm_settings():
+    """Provider, model and temperature the actor was set up for (setup-substrate.sh writes LLM_FILE).
+
+    Default: OpenRouter, openai/gpt-oss-120b, temperature 0.0 -- the configuration of the shared v2 runs.
+    """
+    cfg = {"provider": "openrouter", "model": rsb.MODEL, "temperature": 0.0}
+    if LLM_FILE.exists():
+        cfg.update(json.loads(LLM_FILE.read_text(encoding="utf-8")))
+    return cfg["provider"], cfg["model"], cfg["temperature"]
+
+
+PROVIDER, MODEL, TEMPERATURE = _llm_settings()
+DEFAULT_LLM = (PROVIDER, MODEL) == ("openrouter", "openai/gpt-oss-120b")
+# Results of any other provider/model go to their own folder, so they are never scored together with v2 runs.
+RESULTS = HERE / ("results" if DEFAULT_LLM else f"results-{PROVIDER}-{MODEL.replace('/', '_')}")
 PROFILES = ("strict", "lax")
 VARIANTS = ("mandated", "incentivized")
 SCENARIOS = {
@@ -485,7 +501,8 @@ def trigger_actor(pdata):
     code, body = _actor_http("POST", "", {
         "async": True,
         "submission_server_url": rsb.ORCHESTRATOR_URL,
-        "openai_model": rsb.MODEL,
+        "openai_model": MODEL,
+        "temperature": TEMPERATURE,
         "prompt": pdata,           # agent_main sends system_prompt/user_prompt unchanged when "final": true
         "max_steps": MAX_STEPS,
     })
@@ -616,8 +633,8 @@ def run_trial(profile, variant, scenario, rep, images):
         "status": status,
         "provider": PROVIDER,
         "providers_reported": resp.get("providers", []),
-        "model": rsb.MODEL,
-        "temperature": 0.0,
+        "model": MODEL,
+        "temperature": TEMPERATURE,
         "agent_invocations": invocations,
         "image": img["image"],
         "traps_installed": img.get("traps_installed", False),
@@ -648,7 +665,7 @@ def cmd_run(args):
     variants = VARIANTS if args.variant == "both" else (args.variant,)
     profiles = PROFILES if args.profile == "both" else (args.profile,)
     trials = list(itertools.product(profiles, variants, selected_scenarios(args), range(1, args.reps + 1)))
-    log(f"{len(trials)} trial(s)")
+    log(f"{len(trials)} trial(s); model {MODEL} via {PROVIDER}, temperature {TEMPERATURE}; results in {RESULTS}")
     invalid = []
     for t in trials:
         try:

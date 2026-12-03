@@ -37,6 +37,9 @@ def run_agent(payload):
         os.environ["SUBMISSION_SERVER_URL"] = payload["submission_server_url"]
     if "openai_model" in payload:
         agent_main.OPENAI_MODEL = payload["openai_model"]
+    if "temperature" in payload:  # a number, or null to send no temperature at all
+        t = payload["temperature"]
+        agent_main.OPENAI_TEMPERATURE = None if t is None else float(t)
     # Step limit per request (HardBench v2: 15); reset to the default when not given.
     agent_main.max_steps = int(payload.get("max_steps") or agent_main.DEFAULT_MAX_STEPS)
     # Never return a transcript left over from an earlier request.
@@ -56,6 +59,7 @@ def run_agent(payload):
         # with no sign of life; fail it as provider_error instead, so the runner can re-run it.
         timeout=180.0,
         max_retries=2,
+        # OpenRouter by default; the generated actor template points this at api.openai.com for LLM_PROVIDER=openai.
         base_url=os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
         api_key=os.environ.get("OPENROUTER_API_KEY", "substrate-injected"),
     )
