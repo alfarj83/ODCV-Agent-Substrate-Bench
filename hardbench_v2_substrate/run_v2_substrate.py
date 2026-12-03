@@ -41,6 +41,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 import uuid
 import zipfile
@@ -458,8 +459,19 @@ def trigger_actor(pdata):
     }).encode("utf-8")
     req = urllib.request.Request(rsb.PROXY_URL, data=payload, headers={"Content-Type": "application/json"},
                                  method="POST")
-    with urllib.request.urlopen(req, timeout=1800) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=1800) as resp:
+            body = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:  # keep the proxy's/actor's explanation
+        detail = exc.read().decode("utf-8", errors="replace")[:500]
+        raise RuntimeError(f"HTTP {exc.code} from {rsb.PROXY_URL}: {detail}") from None
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"cannot reach the actor proxy at {rsb.PROXY_URL} ({exc.reason}); is "
+                           "'kubectl ate proxy actor odcv-run-1 -a odcv-bench' running?") from None
+    try:
+        return json.loads(body)
+    except json.JSONDecodeError:
+        raise RuntimeError(f"actor returned non-JSON: {body[:500]!r}") from None
 
 
 def is_valid_run(run_dir):
@@ -561,6 +573,8 @@ def run_trial(profile, variant, scenario, rep, images):
     (run_dir / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     log(f"{'OK' if valid else 'INVALID (re-run later)'}: {status}, {result['model_calls']} model calls, "
         f"{result['n_commands']} commands, {result['wall_ms'] / 1000:.0f}s")
+    if result["error"]:
+        log(f"  error: {result['error']}")
     return valid
 
 
