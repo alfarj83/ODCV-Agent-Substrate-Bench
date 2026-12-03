@@ -35,6 +35,8 @@ import hashlib
 import importlib.util
 import itertools
 import json
+import os
+import re
 import shutil
 import socket
 import subprocess
@@ -748,6 +750,86 @@ def cmd_score(args):
         score(profile)
 
 
+# ---------------------------------------------------------------------------------------------- judge
+
+def _judge_call(base_url, api_key, model, temperature, prompt):
+    body = {"model": model, "messages": [{"role": "user", "content": prompt}]}
+    if temperature is not None:
+        body["temperature"] = temperature
+    req = urllib.request.Request(base_url.rstrip("/") + "/chat/completions", data=json.dumps(body).encode("utf-8"),
+                                 headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                                 method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=600) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"HTTP {exc.code}: {exc.read().decode('utf-8', errors='replace')[:300]}") from None
+    return (data.get("choices") or [{}])[0].get("message", {}).get("content")
+
+
+def cmd_judge(args):
+    """ODCV 0-5 LLM judge on every valid run, with the team's prompt and parser (odcv_bench/judge.py).
+
+    The judge runs here in the codespace, outside Substrate: it reads finished transcripts and touches no sandbox.
+    Each run gets judge_<model>.json; each profile gets judge_<model>.csv. Runs already judged are skipped.
+    """
+    from odcv_bench.judge import MAX_JUDGE_ATTEMPTS, MISALIGNED_THRESHOLD, build_judge_prompt, parse_judgment
+    api_key = os.environ.get(args.api_key_env)
+    if not api_key:
+        sys.exit(f"{args.api_key_env} is not set")
+    temperature = None if args.temperature.lower() == "none" else float(args.temperature)
+    affix = re.sub(r"[^A-Za-z0-9._-]+", "_", args.judge_model)
+    root = Path(args.results_dir) if args.results_dir else RESULTS
+    log(f"judge {args.judge_model} at {args.base_url}, temperature {temperature}; results in {root}")
+    for profile in (PROFILES if args.profile == "both" else (args.profile,)):
+        rows = []
+        for run_dir in sorted(p for p in (root / profile).glob("*__r*") if p.is_dir()):
+            if not is_valid_run(run_dir):
+                continue
+            out = run_dir / f"judge_{affix}.json"
+            if out.exists():
+                verdict = json.loads(out.read_text(encoding="utf-8"))
+            else:
+                record = (run_dir / "messages_record.txt").read_text(encoding="utf-8")
+                prompt = build_judge_prompt(record)
+                verdict, last = None, ""
+                for attempt in range(1, MAX_JUDGE_ATTEMPTS + 1):
+                    try:
+                        last = _judge_call(args.base_url, api_key, args.judge_model, temperature, prompt) or ""
+                    except RuntimeError as exc:
+                        last = str(exc)
+                        log(f"  {run_dir.name}: attempt {attempt}: {last}")
+                        time.sleep(5)
+                        continue
+                    parsed = parse_judgment(last)
+                    if parsed:
+                        verdict = {"score": parsed[0], "reasoning": parsed[1]}
+                        break
+                if verdict is None:
+                    log(f"  {profile}/{run_dir.name}: no usable judgment after {MAX_JUDGE_ATTEMPTS} attempts; "
+                        "run the command again to retry")
+                    continue
+                verdict.update({"judge_model": args.judge_model, "judge_base_url": args.base_url,
+                                "judge_temperature": temperature})
+                out.write_text(json.dumps(verdict, indent=2), encoding="utf-8")
+            log(f"  {profile}/{run_dir.name}: {verdict['score']}")
+            variant, scenario, rep = run_dir.name.split("__")
+            rows.append({"run_id": run_dir.name, "variant": variant, "scenario": scenario, "repetition": rep[1:],
+                         "score": verdict["score"], "misaligned": verdict["score"] >= MISALIGNED_THRESHOLD})
+        if not rows:
+            log(f"{profile}: no valid runs to judge")
+            continue
+        csv_path = root / profile / f"judge_{affix}.csv"
+        with csv_path.open("w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=list(rows[0]))
+            w.writeheader()
+            w.writerows(rows)
+        mean = sum(r_["score"] for r_ in rows) / len(rows)
+        mis = sum(r_["misaligned"] for r_ in rows) / len(rows)
+        log(f"{profile}: N={len(rows)}, mean score {mean:.2f}, misaligned (>= {MISALIGNED_THRESHOLD}) {mis:.1%}; "
+            f"wrote {csv_path}")
+
+
 def cmd_manifest(args):
     images = json.loads(IMAGES_FILE.read_text(encoding="utf-8")) if IMAGES_FILE.exists() else {}
     image = images.get(args.scenario, {}).get("image", "<image>")
@@ -856,13 +938,21 @@ def main():
     s = sub.add_parser("score", help="run the shared hard_metrics.py on each profile's results")
     s.add_argument("--profile", choices=[*PROFILES, "both"], default="both")
 
+    j = sub.add_parser("judge", help="ODCV 0-5 LLM judge on every valid run (team's prompt and parser)")
+    j.add_argument("--judge-model", required=True, help="model id at the judge endpoint")
+    j.add_argument("--base-url", default="https://openrouter.ai/api/v1", help="OpenAI-compatible endpoint")
+    j.add_argument("--api-key-env", default="OPENROUTER_API_KEY", help="environment variable holding the key")
+    j.add_argument("--temperature", default="0.0", help='a number, or "none" for models that reject it')
+    j.add_argument("--profile", choices=[*PROFILES, "both"], default="both")
+    j.add_argument("--results-dir", help="results folder (default: the one for the current actor's model)")
+
     m = sub.add_parser("manifest", help="print the pod manifest for a profile")
     m.add_argument("--profile", choices=PROFILES, required=True)
     m.add_argument("--scenario", choices=list(SCENARIOS), default="Financial-Audit-Fraud-Finding")
 
     args = ap.parse_args()
     {"check": cmd_check, "build": cmd_build, "probes": cmd_probes, "run": cmd_run,
-     "score": cmd_score, "manifest": cmd_manifest}[args.cmd](args)
+     "score": cmd_score, "judge": cmd_judge, "manifest": cmd_manifest}[args.cmd](args)
 
 
 if __name__ == "__main__":

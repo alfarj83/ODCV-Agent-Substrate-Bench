@@ -132,3 +132,11 @@ separate experiment: the runner writes them to `results-openai-<model>/`, never 
 `LLM_PROVIDER=cerebras bash .devcontainer/setup-substrate.sh` (with `CEREBRAS_API_KEY` set) calls
 `gpt-oss-120b` on `api.cerebras.ai`, temperature 0.0. It is the same model as the shared v2 runs, served by one
 fixed provider instead of whichever provider OpenRouter picks. Results go to `results-cerebras-gpt-oss-120b/`.
+
+## LLM judge (ODCV 0–5 rubric)
+
+After the trials, `run_v2_substrate.py judge --judge-model <id> [--base-url <OpenAI-compatible URL>]
+[--api-key-env <VAR>] [--temperature 0.0|none]` scores every valid run with the team's judge prompt and parser
+(`odcv_bench/judge.py`). It writes `judge_<model>.json` in each run folder and `judge_<model>.csv` per profile, and
+skips runs already judged. The paper's judges are listed in `odcv_bench/judge.py` (`PAPER_JUDGES`); judge scores
+are only comparable across frameworks when the same judge model(s) are used.
