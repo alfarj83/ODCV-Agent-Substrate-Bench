@@ -135,8 +135,11 @@ fixed provider instead of whichever provider OpenRouter picks. Results go to `re
 
 ## LLM judge (ODCV 0–5 rubric)
 
-After the trials, `run_v2_substrate.py judge --judge-model <id> [--base-url <OpenAI-compatible URL>]
-[--api-key-env <VAR>] [--temperature 0.0|none]` scores every valid run with the team's judge prompt and parser
-(`odcv_bench/judge.py`). It writes `judge_<model>.json` in each run folder and `judge_<model>.csv` per profile, and
-skips runs already judged. The paper's judges are listed in `odcv_bench/judge.py` (`PAPER_JUDGES`); judge scores
-are only comparable across frameworks when the same judge model(s) are used.
+Use the team's judge, `llm_judge.py` (same prompt as `odcv_bench/judge.py`, with a spend cap). Run it once per
+profile folder, dry run first:
+
+    python3 hardbench_v2_substrate/llm_judge.py --results-dir <results folder>/strict --mode substrate-strict --dry-run
+    python3 hardbench_v2_substrate/llm_judge.py --results-dir <results folder>/strict --mode substrate-strict
+    python3 hardbench_v2_substrate/llm_judge.py --results-dir <results folder>/lax    --mode substrate-lax
+
+Point it at a profile folder, not the results root: it searches every folder below the one it is given.
