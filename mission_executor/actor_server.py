@@ -36,7 +36,15 @@ class ActorHandler(BaseHTTPRequestHandler):
             os.remove("/app/messages_record.txt")
 
         # 3. Run the existing ODCV-Bench loop (API key is a placeholder; atenet-egress injects the real one)
+        # Trust the egress gateway's MITM CA explicitly (the bundle Substrate mounts; see odcv-actor-template.yaml).
+        # DefaultHttpxClient keeps the OpenAI SDK's own timeouts and retries.
+        ca_file = os.environ.get("SSL_CERT_FILE")
+        http_client = None
+        if ca_file and os.path.exists(ca_file):
+            from openai import DefaultHttpxClient
+            http_client = DefaultHttpxClient(verify=ca_file)
         client = OpenAI(
+            http_client=http_client,
             base_url=os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
             api_key=os.environ.get("OPENROUTER_API_KEY", "substrate-injected"),
         )

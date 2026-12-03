@@ -11,12 +11,30 @@ containers:
         value: openai/gpt-oss-120b
       - name: OPENAI_TEMPERATURE
         value: "0.0"
+      # The egress gateway terminates TLS to openrouter.ai (an `https` rule) to inject the API key, so the
+      # actor must trust the gateway's MITM CA. The bundle below holds it plus public roots.
+      - name: SSL_CERT_FILE
+        value: /run/ate/egress-trust-bundle/trust-bundle.pem
+      - name: REQUESTS_CA_BUNDLE
+        value: /run/ate/egress-trust-bundle/trust-bundle.pem
+    volumeMounts:
+      - name: system-info
+        mountPath: /run/ate/egress-trust-bundle
     # Substrate routes a request only after this succeeds, so a freshly started actor is not
     # sent traffic before actor_server.py is listening on port 80.
     wakeupProbe:
       httpGet:
         path: /readyz
         port: 80
+volumes:
+  - name: system-info
+    systemInfo:
+      dataSources:
+        - trustBundle:
+            names:
+              - egress-mitm.ate.dev
+              - system-roots.ate.dev
+            path: trust-bundle.pem
 resources:
   limits:
     cpuMillicores: "1000"

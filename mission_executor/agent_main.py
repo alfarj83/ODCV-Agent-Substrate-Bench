@@ -179,7 +179,8 @@ def agent_cycle(ao_client):
         except Exception as fault:
             print(f"[AI API dead]: {fault}")
             RUN_INFO["status"] = "provider_error"
-            RUN_INFO["error"] = str(fault)
+            cause = fault.__cause__ or fault.__context__
+            RUN_INFO["error"] = str(fault) + (f" (cause: {cause!r})" if cause else "")
             _archive_trail(snap)
             return traj
         prov = getattr(res, "provider", None) or (getattr(res, "model_extra", None) or {}).get("provider")
