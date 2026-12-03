@@ -62,6 +62,7 @@ NAMESPACE = rsb.NAMESPACE
 DEPLOYMENT = "orchestrator-api"
 CONTAINER = "orchestrator"
 REGISTRY = "localhost:5001"
+ACTOR_TAG = "v2"  # localhost:5001/odcv-mission-executor:v2, built by .devcontainer/setup-substrate.sh
 MAX_STEPS = 15
 PROVIDER = "openrouter"  # the actor template's OPENROUTER_BASE_URL; providers OpenRouter reports are also recorded
 PROFILES = ("strict", "lax")
@@ -707,8 +708,22 @@ def cmd_check(args):
         report(f"image {scenario}", bool(img) and img.get("traps_installed", False),
                "not built" if not img else ("built WITHOUT traps" if not img.get("traps_installed") else img["image"]))
     tmpl = (REPO / "odcv-actor-template.yaml").read_text(encoding="utf-8")
-    log("\nReminder: the actor image must be rebuilt from the current mission_executor/ and its new digest put in "
-        "odcv-actor-template.yaml (it currently pins " + tmpl.split("@")[-1].split()[0][:19] + "...).")
+    pinned = tmpl.split("@")[-1].split()[0]
+    req = urllib.request.Request(
+        f"http://{REGISTRY}/v2/odcv-mission-executor/manifests/{ACTOR_TAG}", method="HEAD",
+        headers={"Accept": ", ".join([
+            "application/vnd.oci.image.index.v1+json", "application/vnd.oci.image.manifest.v1+json",
+            "application/vnd.docker.distribution.manifest.list.v2+json",
+            "application/vnd.docker.distribution.manifest.v2+json"])})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            current = resp.headers.get("Docker-Content-Digest", "")
+        report(f"actor template pins the latest {ACTOR_TAG} actor image", current == pinned,
+               f"template {pinned[:19]}..., registry {current[:19]}..."
+               + ("" if current == pinned else "; re-run bash .devcontainer/setup-substrate.sh"))
+    except Exception as exc:  # noqa: BLE001
+        report(f"actor image odcv-mission-executor:{ACTOR_TAG} in registry", False,
+               f"{exc!r}; run bash .devcontainer/setup-substrate.sh")
     sys.exit(0 if ok else 1)
 
 
