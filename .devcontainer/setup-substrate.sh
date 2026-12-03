@@ -73,7 +73,9 @@ kubectl config use-context kind-kind >/dev/null
 if curl -s -m 5 -o /dev/null http://127.0.0.1:5001/v2/ && ! curl -s -m 5 -o /dev/null 'http://[::1]:5001/v2/'; then
   echo "registry unreachable over IPv6 ([::1]:5001); resolving localhost to 127.0.0.1 only"
   [ -f /etc/hosts.odcv-bak ] || sudo cp /etc/hosts /etc/hosts.odcv-bak
-  sudo sed -i -E 's/^(::1[[:space:]].*localhost.*)$/# \1/' /etc/hosts
+  # /etc/hosts is bind-mounted in a container, so it cannot be replaced (sed -i renames): rewrite it in place.
+  sed -E 's/^(::1[[:space:]].*localhost.*)$/# \1/' /etc/hosts > /tmp/hosts.odcv
+  sudo sh -c 'cat /tmp/hosts.odcv > /etc/hosts'
   getent hosts localhost
 fi
 
