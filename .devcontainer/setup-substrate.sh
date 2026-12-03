@@ -50,6 +50,13 @@ go run ./cmd/ate-setup deploy ate-system --credential-provider='{"name":"k8s.io"
 # counter demo creates the "counter" pool (3 gVisor workers, 1 CPU / 1 GiB each = the odcv actor's limits).
 # Without it every request fails with 503 "no worker has room for the actor".
 go run ./cmd/ate-setup deploy demo counter
+# The scheduler books an actor's memory limit PLUS the gVisor runtime overhead against a worker's capacity, so a
+# 1 GiB actor (odcv-actor-template.yaml) never fits the demo's 1 GiB workers. Give the workers 2 GiB / 2 CPU; the
+# actor's own limits stay 1 CPU / 1 GiB. Two workers are enough: the benchmark runs one actor at a time.
+kubectl patch workerpool counter -n ate-demo-counter --type merge -p \
+  '{"spec":{"replicas":2,"template":{"resources":{"limits":{"cpu":"2","memory":"2Gi"},"requests":{"cpu":"250m","memory":"2Gi"}}}}}'
+sleep 15
+kubectl wait --for=condition=Ready pod --all -n ate-demo-counter --timeout=300s
 go install ./cmd/kubectl-ate
 kubectl get pods -n ate-system
 kubectl get workerpools -A
