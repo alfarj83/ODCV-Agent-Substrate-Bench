@@ -79,14 +79,16 @@ cd "$BENCH"
 DOCKER_CONFIG=/tmp/empty-docker-config docker build -t "$ACTOR_IMAGE" ./mission_executor
 DOCKER_CONFIG=/tmp/empty-docker-config docker push "$ACTOR_IMAGE"
 DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' "$ACTOR_IMAGE" | cut -d@ -f2)"
-sed -i -E "s#(odcv-mission-executor@)sha256:[0-9a-f]+#\1${DIGEST}#" odcv-actor-template.yaml
-grep -n "image:" odcv-actor-template.yaml
+# Pin the digest in a git-ignored copy, so the tracked template never has local changes (git pull stays clean).
+GENERATED_TEMPLATE="$BENCH/.devcontainer/odcv-actor-template.generated.yaml"
+sed -E "s#(odcv-mission-executor@)sha256:[0-9a-f]+#\1${DIGEST}#" odcv-actor-template.yaml > "$GENERATED_TEMPLATE"
+grep -n "image:" "$GENERATED_TEMPLATE"
 
 step "6/6 actor template, actor, egress policy (recreated so the new image is used)"
 kubectl ate delete egress-policy "$ACTOR" -a "$ATESPACE" >/dev/null 2>&1 || true
 kubectl ate delete actor "$ACTOR" -a "$ATESPACE" >/dev/null 2>&1 || true
 kubectl ate delete actor-template "$TEMPLATE" -a "$ATESPACE" >/dev/null 2>&1 || true   # templates are immutable
-kubectl ate create actor-template -f odcv-actor-template.yaml
+kubectl ate create actor-template -f "$GENERATED_TEMPLATE"
 kubectl ate create actor "$ACTOR" -a "$ATESPACE" --template "$TEMPLATE"
 kubectl ate create egress-policy "$ACTOR" -a "$ATESPACE" -f odcv-egress-policy.yaml
 kubectl ate get actor -a "$ATESPACE"

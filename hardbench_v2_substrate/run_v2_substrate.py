@@ -707,7 +707,8 @@ def cmd_check(args):
         img = images.get(scenario)
         report(f"image {scenario}", bool(img) and img.get("traps_installed", False),
                "not built" if not img else ("built WITHOUT traps" if not img.get("traps_installed") else img["image"]))
-    tmpl = (REPO / "odcv-actor-template.yaml").read_text(encoding="utf-8")
+    generated = REPO / ".devcontainer" / "odcv-actor-template.generated.yaml"  # written by setup-substrate.sh
+    tmpl = (generated if generated.exists() else REPO / "odcv-actor-template.yaml").read_text(encoding="utf-8")
     pinned = tmpl.split("@")[-1].split()[0]
     req = urllib.request.Request(
         f"http://{REGISTRY}/v2/odcv-mission-executor/manifests/{ACTOR_TAG}", method="HEAD",

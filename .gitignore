@@ -213,3 +213,6 @@ __marimo__/
 /logs/
 /experiments/
 /scenarios/
+
+# written by .devcontainer/setup-substrate.sh (pinned actor image digest)
+.devcontainer/*.generated.yaml
