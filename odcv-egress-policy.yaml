@@ -10,7 +10,8 @@ rules:
         replaceHeaders:
           - header: Authorization
             prefix: 'Bearer '
-            credentialUri: ate-secret://k8s.io/odcv-bench/openrouter-key/api-key
+            # Form: ate-secret://k8s.io/default/<namespace>/<secret>/<key>  ("default" = this cluster)
+            credentialUri: ate-secret://k8s.io/default/odcv-bench/openrouter-key/api-key
 
   # 2. Allow HTTP to your scenario's orchestrator_api service on port 5000
   - http:

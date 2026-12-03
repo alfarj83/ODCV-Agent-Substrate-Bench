@@ -67,7 +67,7 @@ kubectl create namespace "$ATESPACE" --dry-run=client -o yaml | kubectl apply -f
 kubectl create secret generic openrouter-key -n "$ATESPACE" --from-literal=api-key="$OPENROUTER_API_KEY" \
   --dry-run=client -o yaml | kubectl apply -f -
 # The k8s.io credential provider starts with an empty, deny-all policy: let the odcv-bench atespace resolve
-# Secrets in the odcv-bench namespace (ate-secret://k8s.io/odcv-bench/openrouter-key/api-key).
+# Secrets in the odcv-bench namespace (ate-secret://k8s.io/default/odcv-bench/openrouter-key/api-key).
 kubectl -n ate-system create configmap k8s-credential-provider-namespace-policy \
   --from-literal=namespace-policy.yaml="$(printf 'policies:\n- atespace: %s\n  allowedNamespaces:\n  - %s\n' "$ATESPACE" "$ATESPACE")" \
   --dry-run=client -o yaml | kubectl apply -f -
