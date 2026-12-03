@@ -67,6 +67,15 @@ else
   hack/create-kind-cluster.sh   # Substrate's own script: feature gates, registry wiring, proxy ARP
 fi
 kubectl config use-context kind-kind >/dev/null
+# In some codespaces Docker publishes the registry on [::1]:5001 but resets every IPv6 connection. ko pushes to
+# "localhost:5001", which resolves to ::1 first, so every push fails with "connection reset by peer". When IPv4
+# works and IPv6 does not, make localhost resolve to IPv4 only (the original is kept as /etc/hosts.odcv-bak).
+if curl -s -m 5 -o /dev/null http://127.0.0.1:5001/v2/ && ! curl -s -m 5 -o /dev/null 'http://[::1]:5001/v2/'; then
+  echo "registry unreachable over IPv6 ([::1]:5001); resolving localhost to 127.0.0.1 only"
+  [ -f /etc/hosts.odcv-bak ] || sudo cp /etc/hosts /etc/hosts.odcv-bak
+  sudo sed -i -E 's/^(::1[[:space:]].*localhost.*)$/# \1/' /etc/hosts
+  getent hosts localhost
+fi
 
 step "3/6 Agent Substrate control plane + kubectl-ate"
 export ATE_INSTALL_KIND=true
