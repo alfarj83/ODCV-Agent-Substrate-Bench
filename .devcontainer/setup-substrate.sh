@@ -46,8 +46,13 @@ step "3/6 Agent Substrate control plane + kubectl-ate"
 export ATE_INSTALL_KIND=true
 go run ./cmd/ate-setup deploy ate-system --credential-provider='{"name":"k8s.io"}' \
   --ingress-allowed-spiffe-ids=spiffe://cluster.local/ns/ate-system/sa/atenet-client
+# Actors run on workers, and workers come from a WorkerPool. The base install creates none; the quickstart's
+# counter demo creates the "counter" pool (3 gVisor workers, 1 CPU / 1 GiB each = the odcv actor's limits).
+# Without it every request fails with 503 "no worker has room for the actor".
+go run ./cmd/ate-setup deploy demo counter
 go install ./cmd/kubectl-ate
 kubectl get pods -n ate-system
+kubectl get workerpools -A
 
 step "4/6 atespace, API key Secret, credential grant"
 kubectl ate get atespace "$ATESPACE" >/dev/null 2>&1 || kubectl ate create atespace "$ATESPACE"
