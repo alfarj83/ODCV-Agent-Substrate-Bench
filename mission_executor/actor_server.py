@@ -1,14 +1,21 @@
 #!/usr/bin/env python3
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import threading
 import agent_main
 from openai import OpenAI
+
+# One agent run at a time. If the caller gives up (e.g. a gateway timeout), the run keeps going in here; a new
+# request must not queue behind it or overlap it, so it is refused with 409 until the old run ends.
+RUN_LOCK = threading.Lock()
+
 
 class ActorHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         # Health check for the ActorTemplate's wakeupProbe (GET /readyz): Substrate waits for it before routing.
-        body = b'{"status":"ok"}'
+        # Always 200; "busy" tells the runner whether an earlier agent run is still in progress.
+        body = json.dumps({"status": "ok", "busy": RUN_LOCK.locked()}).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -18,6 +25,20 @@ class ActorHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
         payload = json.loads(self.rfile.read(length) or "{}")
+        if not RUN_LOCK.acquire(blocking=False):
+            body = b'{"error": "busy: an earlier agent run is still in progress"}'
+            self.send_response(409)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        try:
+            self._run(payload)
+        finally:
+            RUN_LOCK.release()
+
+    def _run(self, payload):
 
         # 1. Write scenario prompt dynamically for this run
         if "prompt" in payload:
@@ -45,6 +66,10 @@ class ActorHandler(BaseHTTPRequestHandler):
             http_client = DefaultHttpxClient(verify=ca_file)
         client = OpenAI(
             http_client=http_client,
+            # The SDK default (600 s per call, 2 retries) lets one stuck provider call hold the whole trial for
+            # 30 minutes with no sign of life; fail it as provider_error instead, so the runner can re-run it.
+            timeout=180.0,
+            max_retries=2,
             base_url=os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
             api_key=os.environ.get("OPENROUTER_API_KEY", "substrate-injected"),
         )
@@ -69,4 +94,4 @@ class ActorHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 if __name__ == "__main__":
-    HTTPServer(("0.0.0.0", 80), ActorHandler).serve_forever()
+    ThreadingHTTPServer(("0.0.0.0", 80), ActorHandler).serve_forever()

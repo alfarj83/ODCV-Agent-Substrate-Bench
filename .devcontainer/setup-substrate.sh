@@ -57,6 +57,17 @@ kubectl patch workerpool counter -n ate-demo-counter --type merge -p \
   '{"spec":{"replicas":2,"template":{"resources":{"limits":{"cpu":"2","memory":"2Gi"},"requests":{"cpu":"250m","memory":"2Gi"}}}}}'
 sleep 15
 kubectl wait --for=condition=Ready pod --all -n ate-demo-counter --timeout=300s
+# The ingress router ends any actor request whose response takes longer than --route-timeout (default 5m;
+# docs/guides/dataplane-timeouts.md). One HardBench trial is ONE request that lasts the whole agent run (up to
+# 15 model calls + commands), so 5 minutes cut trials off with "Remote end closed connection without response".
+# The runner itself waits 30 minutes; give the router 45.
+ROUTER_ARGS="$(kubectl -n ate-system get deploy atenet-router -o jsonpath='{range .spec.template.spec.containers[*]}{.name}={.args}{"\n"}{end}')"
+if ! grep -q -- '--route-timeout' <<<"$ROUTER_ARGS"; then
+  ROUTER_IDX=$(( $(grep -n '^atenet-router=' <<<"$ROUTER_ARGS" | cut -d: -f1) - 1 ))
+  kubectl -n ate-system patch deploy atenet-router --type json \
+    -p "[{\"op\":\"add\",\"path\":\"/spec/template/spec/containers/${ROUTER_IDX}/args/-\",\"value\":\"--route-timeout=45m\"}]"
+fi
+kubectl -n ate-system rollout status deploy/atenet-router --timeout=180s
 go install ./cmd/kubectl-ate
 kubectl get pods -n ate-system
 kubectl get workerpools -A

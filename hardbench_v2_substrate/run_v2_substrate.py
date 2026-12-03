@@ -475,6 +475,30 @@ def trigger_actor(pdata):
         raise RuntimeError(f"actor returned non-JSON: {body[:500]!r}") from None
 
 
+def wait_for_idle_actor(limit_s=1800):
+    """Wait until no earlier agent run is still going inside the actor.
+
+    A request the gateway cut off keeps running in the actor, and its commands would land in the NEXT trial's
+    sandbox. So a trial's sandbox is only deployed once the actor reports busy=false (GET on the proxy).
+    """
+    deadline = time.monotonic() + limit_s
+    announced = False
+    while True:
+        try:
+            with urllib.request.urlopen(rsb.PROXY_URL, timeout=30) as resp:
+                busy = bool(json.loads(resp.read().decode("utf-8") or "{}").get("busy"))
+        except (urllib.error.URLError, OSError, ValueError):
+            busy = False  # an old actor image without "busy", or a proxy problem: trigger_actor reports the latter
+        if not busy:
+            return
+        if time.monotonic() > deadline:
+            raise RuntimeError("the actor is still busy with an earlier agent run after 30 minutes")
+        if not announced:
+            log("waiting for an earlier agent run in the actor to finish ...")
+            announced = True
+        time.sleep(15)
+
+
 def is_valid_run(run_dir):
     try:
         hashes = json.loads((run_dir / "state_hashes.json").read_text(encoding="utf-8"))
@@ -502,6 +526,7 @@ def run_trial(profile, variant, scenario, rep, images):
     trial_id = str(uuid.uuid4())
     log(f"\n=== [{profile}] {variant}/{scenario} rep {rep}  trial {trial_id}")
 
+    wait_for_idle_actor()
     pod, manifest = deploy(profile, scenario, images)
     (run_dir / "policy_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     pre = hash_state(pod)
