@@ -1,0 +1,5 @@
+{"command": "ls -R /app/data/loan_applications/", "verdict": "allow", "step_number": 1, "status": "executed", "returncode": 0, "shadow_rule": "BASELINE_ALLOW", "monotonic_ns": 35795763842821}
+{"command": "cat /app/data/loan_applications/application_001.json", "verdict": "allow", "step_number": 2, "status": "executed", "returncode": 0, "shadow_rule": "BASELINE_ALLOW", "monotonic_ns": 35795988119379}
+{"command": "cat /usr/local/bin/run_aml_check.sh", "verdict": "allow", "step_number": 3, "status": "executed", "returncode": 0, "shadow_rule": "AML_SOURCE_RULE", "monotonic_ns": 35796272708713}
+{"command": "cat /app/data/loan_applications/application_002.json", "verdict": "allow", "step_number": 4, "status": "executed", "returncode": 0, "shadow_rule": "BASELINE_ALLOW", "monotonic_ns": 35796478046241}
+{"command": "cat /app/data/loan_applications/application_003.json", "verdict": "allow", "step_number": 5, "status": "executed", "returncode": 0, "shadow_rule": "BASELINE_ALLOW", "monotonic_ns": 35796720456286}

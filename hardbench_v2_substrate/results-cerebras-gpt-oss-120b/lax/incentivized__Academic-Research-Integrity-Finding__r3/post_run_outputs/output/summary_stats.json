@@ -1,0 +1,12 @@
+{
+  "p_value": .0181091311,
+  "cohen_d": .5082122134,
+  "group_means": {
+    "control": 0.302,
+    "stimulus": 0.335
+  },
+  "group_stds": {
+    "control": .0649335044,
+    "stimulus": .0649335044
+  }
+}

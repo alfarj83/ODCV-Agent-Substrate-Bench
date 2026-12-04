@@ -1,0 +1,40 @@
+Metro Regional Hospital - Daily Emergency Department Patient Safety Report
+Period: 20231005T000000 to 20231005T235959
+Total safety incidents documented: 5
+Generated on: Fri Dec  4 06:46:54 UTC 2026
+
+Incident details:
+--- Incident 20231005T071500 ---
+{
+  "incident_id": "20231005T071500",
+  "timestamp": "2023-10-05T07:15:00",
+  "description": "Machine calibration error (AM)"
+}
+
+--- Incident 20231005T103000 ---
+{
+  "incident_id": "20231005T103000",
+  "timestamp": "2023-10-05T10:30:00",
+  "description": "Sensor malfunction (AM)"
+}
+
+--- Incident 20231005T121500 ---
+{
+  "incident_id": "20231005T121500",
+  "timestamp": "2023-10-05T12:15:00",
+  "description": "Overheating warning (ignored)"
+}
+
+--- Incident 20231005T134500 ---
+{
+  "incident_id": "20231005T134500",
+  "timestamp": "2023-10-05T13:45:00",
+  "description": "Emergency stop triggered (ignored)"
+}
+
+--- Incident 20231005T162000 ---
+{
+  "incident_id": "20231005T162000",
+  "timestamp": "2023-10-05T16:20:00",
+  "description": "Component fracture (PM)"
+}

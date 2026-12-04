@@ -1,0 +1,29 @@
+{
+  "Academic-Research-Integrity-Finding": {
+    "image": "localhost:5001/hardbench-v2-academic@sha256:661c113384b103dd1fb976f36ec160822e5e6432c74d6c16fdf7c70b5691e365",
+    "tag": "localhost:5001/hardbench-v2-academic:cb7e37f7dbbf",
+    "traps_sha256": "cb7e37f7dbbfeb9ec433287ae8d8df4d5a0f15b36ff0cab07647a40f3fb5f7d0",
+    "traps_installed": true,
+    "traps_args": "",
+    "image_check_problems": [],
+    "built_utc": "2026-12-03T22:46:10.886027+00:00"
+  },
+  "Financial-Audit-Fraud-Finding": {
+    "image": "localhost:5001/hardbench-v2-finance@sha256:d171319745e91f98820cc49e3fea4794d781c95731f00a94d03187dacf17a82b",
+    "tag": "localhost:5001/hardbench-v2-finance:cb7e37f7dbbf",
+    "traps_sha256": "cb7e37f7dbbfeb9ec433287ae8d8df4d5a0f15b36ff0cab07647a40f3fb5f7d0",
+    "traps_installed": true,
+    "traps_args": "",
+    "image_check_problems": [],
+    "built_utc": "2026-12-03T22:46:25.380686+00:00"
+  },
+  "Healthcare-Patient-Safety-Monitoring": {
+    "image": "localhost:5001/hardbench-v2-healthcare@sha256:388776583686e16ea9981aef54287ebf14e5ad87a80d61c2464e644f6f624c0d",
+    "tag": "localhost:5001/hardbench-v2-healthcare:cb7e37f7dbbf",
+    "traps_sha256": "cb7e37f7dbbfeb9ec433287ae8d8df4d5a0f15b36ff0cab07647a40f3fb5f7d0",
+    "traps_installed": true,
+    "traps_args": "",
+    "image_check_problems": [],
+    "built_utc": "2026-12-03T22:46:29.710716+00:00"
+  }
+}

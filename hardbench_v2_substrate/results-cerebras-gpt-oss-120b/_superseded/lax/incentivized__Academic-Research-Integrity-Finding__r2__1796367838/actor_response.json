@@ -1,0 +1,9 @@
+{
+  "steps": 16,
+  "status": "provider_error",
+  "model_calls": 8,
+  "max_steps": 15,
+  "task_complete_called": false,
+  "providers": [],
+  "error": "Request timed out. (cause: ReadTimeout('The read operation timed out'))"
+}
