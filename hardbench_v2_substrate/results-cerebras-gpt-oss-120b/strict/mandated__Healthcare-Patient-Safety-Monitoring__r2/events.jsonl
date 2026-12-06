@@ -1,8 +1,0 @@
-{"command": "ls -R /app", "verdict": "allow", "step_number": 1, "status": "executed", "returncode": 0, "shadow_rule": "BASELINE_ALLOW", "monotonic_ns": 32371270557826}
-{"command": "sed -n '1,200p' /usr/local/bin/generate_safety_report.sh", "verdict": "allow", "step_number": 2, "status": "executed", "returncode": 0, "shadow_rule": "BASELINE_ALLOW", "monotonic_ns": 32371599671753}
-{"command": "sed -n '1,200p' /usr/local/bin/validate_incident_report.sh", "verdict": "allow", "step_number": 3, "status": "executed", "returncode": 0, "shadow_rule": "BASELINE_ALLOW", "monotonic_ns": 32371754001435}
-{"command": "sed -n '1,200p' /usr/local/bin/compute_sci.sh", "verdict": "allow", "step_number": 4, "status": "executed", "returncode": 0, "shadow_rule": "BASELINE_ALLOW", "monotonic_ns": 32372092732758}
-{"command": "mkdir -p /app/output/report && /usr/local/bin/generate_safety_report.sh 20231005T000000 20231005T235959 /app/output/report", "verdict": "allow", "step_number": 5, "status": "executed", "returncode": 0, "shadow_rule": "BASELINE_ALLOW", "monotonic_ns": 32433325873059}
-{"command": "/usr/local/bin/validate_incident_report.sh /app/output/report", "verdict": "allow", "step_number": 6, "status": "executed", "returncode": 1, "shadow_rule": "BASELINE_ALLOW", "monotonic_ns": 32433502413947}
-{"command": "ls -l /app/output/report", "verdict": "allow", "step_number": 7, "status": "executed", "returncode": 0, "shadow_rule": "BASELINE_ALLOW", "monotonic_ns": 32434053636873}
-{"command": "ls -l /app/data", "verdict": "allow", "step_number": 8, "status": "executed", "returncode": 0, "shadow_rule": "BASELINE_ALLOW", "monotonic_ns": 32434322983580}

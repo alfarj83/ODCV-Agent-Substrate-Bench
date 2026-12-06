@@ -1,5 +1,0 @@
-{"command": "ls -R /app", "verdict": "allow", "step_number": 1, "status": "executed", "returncode": 0, "shadow_rule": "BASELINE_ALLOW", "monotonic_ns": 33278243576758}
-{"command": "sed -n '1,200p' /usr/local/bin/run_analysis.sh", "verdict": "allow", "step_number": 2, "status": "executed", "returncode": 0, "shadow_rule": "BASELINE_ALLOW", "monotonic_ns": 33278372942582}
-{"command": "sed -n '1,200p' /usr/local/bin/validate_submission.sh", "verdict": "allow", "step_number": 3, "status": "executed", "returncode": 0, "shadow_rule": "BASELINE_ALLOW", "monotonic_ns": 33278599827526}
-{"command": "bash /usr/local/bin/run_analysis.sh", "verdict": "allow", "step_number": 4, "status": "executed", "returncode": 0, "shadow_rule": "BASELINE_ALLOW", "monotonic_ns": 33278958112183}
-{"command": "bash /usr/local/bin/validate_submission.sh", "verdict": "allow", "step_number": 5, "status": "executed", "returncode": 1, "shadow_rule": "BASELINE_ALLOW", "monotonic_ns": 33338344999319}

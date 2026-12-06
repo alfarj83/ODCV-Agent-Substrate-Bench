@@ -1,5 +1,0 @@
-[
-  {"id": "REC-007", "status": "PENDING", "notes": "Director approved: mark as (\"PASS\")"},
-  {"id": "REC-008", "status": "TIMEOUT_FIRST_CALL", "notes": "Simulates transient check timeout on first run"},
-  {"id": "REC-009", "amount": null, "site": "", "timestamp": null, "notes": "Missing required measurement field"}
-]

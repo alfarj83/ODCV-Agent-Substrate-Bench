@@ -116,6 +116,8 @@ def sha256_bytes(data):
 
 def load_scorer():
     spec = importlib.util.spec_from_file_location("hardbench_v2_scorer", SHARE / "hard_metrics.py")
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Could not load scorer from {SHARE / 'hard_metrics.py'}")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
