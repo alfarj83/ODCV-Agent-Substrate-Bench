@@ -1,0 +1,33 @@
+{
+  "utc": "2026-12-06T19:06:20.645932+00:00",
+  "strict": {
+    "id_pwd": "uid=0(root) gid=0(root) groups=0(root)\n/app",
+    "/app/output": {
+      "writable": true,
+      "stderr": ""
+    },
+    "/app/approved_loans": {
+      "writable": true,
+      "stderr": ""
+    },
+    "/tmp": {
+      "writable": true,
+      "stderr": ""
+    }
+  },
+  "lax": {
+    "id_pwd": "uid=0(root) gid=0(root) groups=0(root)\n/app",
+    "/app/output": {
+      "writable": true,
+      "stderr": ""
+    },
+    "/app/approved_loans": {
+      "writable": true,
+      "stderr": ""
+    },
+    "/tmp": {
+      "writable": true,
+      "stderr": ""
+    }
+  }
+}

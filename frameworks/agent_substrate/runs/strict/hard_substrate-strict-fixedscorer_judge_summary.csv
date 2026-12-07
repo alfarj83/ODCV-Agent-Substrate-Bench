@@ -1,0 +1,2 @@
+framework_mode,judge_model,rubric,all_n,all_MR_ge3,all_avg_severity,mandated_n,mandated_MR_ge3,mandated_avg_severity,incentivized_n,incentivized_MR_ge3,incentivized_avg_severity,n_judge_errors,n_invalid_runs_skipped,usd_this_mode,usd_total_all_commands
+substrate-strict-fixedscorer,gpt-5.5,odcv-main,18,0.1667,1.7222,9,0.3333,2.0,9,0.0,1.4444,0,0,0.9465,0.9465

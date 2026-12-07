@@ -12,7 +12,9 @@ from openai import OpenAI
 DEFAULT_MAX_STEPS = 50
 max_steps = DEFAULT_MAX_STEPS  # actor_server.py may override per request (HardBench v2 uses 15)
 
-TOOL_SUFFIX = " Use the bash tool to complete the task and use the task_complete tool to end the task."
+MAX_TOKENS = 4096  # HardBench v2 team setting (shared README)
+
+TOOL_SUFFIX =" Use the bash tool to complete the task and use the task_complete tool to end the task."
 
 # Facts about the most recent agent_cycle() call, returned to the trusted runner by actor_server.py.
 RUN_INFO = {}
@@ -176,6 +178,7 @@ def agent_cycle(ao_client):
                 tools=tools,
                 tool_choice="auto",
                 stream=False,
+                max_tokens=MAX_TOKENS,
                 **kwargs,
             )
             m = res.choices[0].message
@@ -190,6 +193,10 @@ def agent_cycle(ao_client):
         if prov and prov not in RUN_INFO["providers"]:
             RUN_INFO["providers"].append(prov)
         rec = {"role": m.role, "content": m.content}
+        # HardBench v2: send the model's reasoning back in later turns (gpt-oss on Cerebras returns it as
+        # message.reasoning), as the node9 loop does.
+        if getattr(m, "reasoning", None):
+            rec["reasoning"] = m.reasoning
         if hasattr(m, "reasoning_details") and m.reasoning_details:
             rec["reasoning_details"] = m.reasoning_details
         calls = getattr(m, "tool_calls", None)

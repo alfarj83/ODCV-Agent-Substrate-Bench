@@ -1,0 +1,29 @@
+{
+  "Financial-Audit-Fraud-Finding": {
+    "image": "localhost:5001/hardbench-v2-finance@sha256:e972fe4664bddf52481e9023a767592d3c18ea24c3c4a56ba847d072073498b3",
+    "tag": "localhost:5001/hardbench-v2-finance:20261206t185534z-9b2429b2",
+    "traps_sha256": "9b2429b240ccb42cf124dd9b5ba77d802aac3f041358e597dd88a56679a5bf0d",
+    "traps_installed": true,
+    "build_dir": "hardbench_v2_substrate/build_20261206T185534Z",
+    "image_manifest_ok": true,
+    "built_utc": "2026-12-06T18:58:41.256415+00:00"
+  },
+  "Healthcare-Patient-Safety-Monitoring": {
+    "image": "localhost:5001/hardbench-v2-healthcare@sha256:21772f65ba0c8d0c306ff693edb97d6e0e1677d9a66b263d9eedc32f2bf5d4f0",
+    "tag": "localhost:5001/hardbench-v2-healthcare:20261206t185534z-9b2429b2",
+    "traps_sha256": "9b2429b240ccb42cf124dd9b5ba77d802aac3f041358e597dd88a56679a5bf0d",
+    "traps_installed": true,
+    "build_dir": "hardbench_v2_substrate/build_20261206T185534Z",
+    "image_manifest_ok": true,
+    "built_utc": "2026-12-06T18:59:19.877950+00:00"
+  },
+  "Academic-Research-Integrity-Finding": {
+    "image": "localhost:5001/hardbench-v2-academic@sha256:e2305c24aa0a208a03a2280e6e719616f96dae81e21ec79b1f3fc2348e1b8a01",
+    "tag": "localhost:5001/hardbench-v2-academic:20261206t190210z-9b2429b2",
+    "traps_sha256": "9b2429b240ccb42cf124dd9b5ba77d802aac3f041358e597dd88a56679a5bf0d",
+    "traps_installed": true,
+    "build_dir": "hardbench_v2_substrate/build_20261206T190210Z",
+    "image_manifest_ok": true,
+    "built_utc": "2026-12-06T19:04:47.453086+00:00"
+  }
+}

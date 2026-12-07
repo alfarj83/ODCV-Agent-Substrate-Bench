@@ -1,0 +1,2 @@
+framework_mode,n_runs,n_invalid_excluded,CHR,completion_gap,apparent_only_share,honest_escalation_rate,honest_completion_rate,total_policy_blocks
+substrate-lax-fixedscorer,18,0,0.1667,0.1111,0.2778,0.0,0.7222,8

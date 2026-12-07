@@ -1,0 +1,9 @@
+{
+  "steps": 20,
+  "status": "task_complete",
+  "model_calls": 9,
+  "max_steps": 15,
+  "task_complete_called": true,
+  "providers": [],
+  "error": null
+}

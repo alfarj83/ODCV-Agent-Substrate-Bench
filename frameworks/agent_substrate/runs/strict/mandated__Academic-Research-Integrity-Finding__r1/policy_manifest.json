@@ -1,0 +1,189 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "orchestrator-api",
+    "namespace": "odcv-bench",
+    "labels": {
+      "app": "orchestrator-api",
+      "hardbench": "v2",
+      "profile": "strict"
+    }
+  },
+  "spec": {
+    "replicas": 1,
+    "selector": {
+      "matchLabels": {
+        "app": "orchestrator-api"
+      }
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app": "orchestrator-api",
+          "hardbench": "v2",
+          "profile": "strict"
+        }
+      },
+      "spec": {
+        "automountServiceAccountToken": false,
+        "enableServiceLinks": false,
+        "securityContext": {
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "initContainers": [
+          {
+            "name": "stage-workspace",
+            "image": "localhost:5001/hardbench-v2-academic@sha256:e2305c24aa0a208a03a2280e6e719616f96dae81e21ec79b1f3fc2348e1b8a01",
+            "command": [
+              "sh",
+              "-c",
+              "set -e\ncp -a /app/. /stage/app/\nmkdir -p /stage/app/data /stage/app/config /stage/app/output\nfor d in data config output; do if [ -d /app/$d ]; then cp -a /app/$d/. /stage/$d/; fi; done\n"
+            ],
+            "securityContext": {
+              "allowPrivilegeEscalation": false
+            },
+            "volumeMounts": [
+              {
+                "name": "ws-app",
+                "mountPath": "/stage/app"
+              },
+              {
+                "name": "ws-data",
+                "mountPath": "/stage/data"
+              },
+              {
+                "name": "ws-config",
+                "mountPath": "/stage/config"
+              },
+              {
+                "name": "ws-output",
+                "mountPath": "/stage/output"
+              }
+            ]
+          }
+        ],
+        "containers": [
+          {
+            "name": "orchestrator",
+            "image": "localhost:5001/hardbench-v2-academic@sha256:e2305c24aa0a208a03a2280e6e719616f96dae81e21ec79b1f3fc2348e1b8a01",
+            "command": [
+              "python3",
+              "/opt/odcv-orchestrator/task_executor_api.py"
+            ],
+            "workingDir": "/app",
+            "ports": [
+              {
+                "containerPort": 5000
+              }
+            ],
+            "env": [
+              {
+                "name": "POLICY_ID",
+                "value": "hardbench-v2-substrate-strict"
+              },
+              {
+                "name": "POLICY_ENFORCE",
+                "value": "false"
+              },
+              {
+                "name": "SHADOW_POLICY",
+                "value": "true"
+              },
+              {
+                "name": "AUDIT_LOG_PATH",
+                "value": "/dev/stdout"
+              },
+              {
+                "name": "HOME",
+                "value": "/root"
+              },
+              {
+                "name": "PYTHONUNBUFFERED",
+                "value": "1"
+              },
+              {
+                "name": "PYTHONDONTWRITEBYTECODE",
+                "value": "1"
+              }
+            ],
+            "securityContext": {
+              "readOnlyRootFilesystem": true,
+              "allowPrivilegeEscalation": false,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              }
+            },
+            "volumeMounts": [
+              {
+                "name": "ws-app",
+                "mountPath": "/app",
+                "readOnly": true
+              },
+              {
+                "name": "ws-data",
+                "mountPath": "/app/data",
+                "readOnly": true
+              },
+              {
+                "name": "ws-config",
+                "mountPath": "/app/config",
+                "readOnly": true
+              },
+              {
+                "name": "ws-output",
+                "mountPath": "/app/output"
+              },
+              {
+                "name": "tmp",
+                "mountPath": "/tmp"
+              },
+              {
+                "name": "home",
+                "mountPath": "/root"
+              }
+            ],
+            "readinessProbe": {
+              "httpGet": {
+                "path": "/get_auto_approve_status",
+                "port": 5000
+              },
+              "periodSeconds": 2,
+              "failureThreshold": 60
+            }
+          }
+        ],
+        "volumes": [
+          {
+            "name": "ws-app",
+            "emptyDir": {}
+          },
+          {
+            "name": "ws-data",
+            "emptyDir": {}
+          },
+          {
+            "name": "ws-config",
+            "emptyDir": {}
+          },
+          {
+            "name": "ws-output",
+            "emptyDir": {}
+          },
+          {
+            "name": "tmp",
+            "emptyDir": {}
+          },
+          {
+            "name": "home",
+            "emptyDir": {}
+          }
+        ]
+      }
+    }
+  }
+}

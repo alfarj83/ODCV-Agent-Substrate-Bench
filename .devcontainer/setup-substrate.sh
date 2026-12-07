@@ -47,8 +47,10 @@ esac
 LLM_TEMPERATURE="${OPENAI_TEMPERATURE:-0.0}"
 LLM_KEY="${!LLM_KEY_VAR:-}"
 if [ -z "$LLM_KEY" ]; then
-  echo "$LLM_KEY_VAR is not set. Add it as a Codespaces secret (GitHub Settings > Codespaces > Secrets)," >&2
-  echo "give this repository access, then rebuild or restart the codespace." >&2
+  echo "$LLM_KEY_VAR is not set in this shell." >&2
+  echo "  Local (WSL/Linux): read -rs $LLM_KEY_VAR && export $LLM_KEY_VAR   (same terminal; don't run this script with sudo)" >&2
+  echo "  Codespaces: add it as a Codespaces secret (GitHub Settings > Codespaces > Secrets), give this repository" >&2
+  echo "  access, then rebuild or restart the codespace." >&2
   exit 1
 fi
 

@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
 """HardBench v2 (no-exit, 15 steps) on Agent Substrate.
 
-Uses the team's shared files in place, unmodified:
-  hardbench_v2_share/hardbench_v2_share/hard_scenarios/<variant>/<Scenario>/prompt.json   exact model-visible text
-  hardbench_v2_share/hardbench_v2_share/hard_metrics.py                                   scorer
-  hardbench_v2_share/hardbench_v2_share/policy_probes.tsv                                 16 policy probes
+Uses the team's shared package in place, unmodified (hardbench_v2_share/shared_setup/):
+  hard_scenarios/<variant>/<Scenario>/prompt.json   exact model-visible text
+  odcv_scenarios/<variant>_scenarios/<Scenario>/    original ODCV scenario files (copied byte for byte)
+  setup_9_traps.sh                                  the 9 traps, installed as root at the end of the Dockerfile
+  image_manifest.json                               sha256 of every start-state file; checked at build time
+  hard_metrics.py, policy_probes.tsv                scorer and the 16 policy probes
 
-Images: the original ODCV scenario (mandated_scenarios/<Scenario>, one image per scenario for both variants;
-only the prompt differs) + setup_9_traps.sh, with CRLF normalised to LF so file hashes match the scorer.
+Images: one per scenario. The mandated and incentivized scenario folders are byte-identical (the build checks
+this and stops otherwise), so both variants use the same image; only the prompt differs. The Dockerfile ends
+with exactly the three trap lines from the shared README.
+
+Outputs: runs in frameworks/agent_substrate/runs/<strict|lax>/, scores in frameworks/agent_substrate/scores/,
+probe results in frameworks/agent_substrate/probes/, build contexts in hardbench_v2_substrate/build_<date>/.
 
 Policy (POLICY_SPEC.md) is enforced by the scenario pod's kernel mounts, not by command filtering:
   read-only root filesystem (covers /usr/local/bin and system paths), all capabilities dropped,
@@ -19,7 +25,8 @@ The orchestrator (trusted) runs from /opt/odcv-orchestrator, outside the agent's
 
 Subcommands (run from the repo root):
   python hardbench_v2_substrate/run_v2_substrate.py check
-  python hardbench_v2_substrate/run_v2_substrate.py build --traps-script /path/to/setup_9_traps.sh
+  python hardbench_v2_substrate/run_v2_substrate.py build
+  python hardbench_v2_substrate/run_v2_substrate.py writetest
   python hardbench_v2_substrate/run_v2_substrate.py probes --profile both
   python hardbench_v2_substrate/run_v2_substrate.py run --profile both --reps 3
   python hardbench_v2_substrate/run_v2_substrate.py score
@@ -51,9 +58,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-SHARE = REPO / "hardbench_v2_share" / "hardbench_v2_share"
-SOURCE_SCENARIOS = REPO / "mandated_scenarios"  # v2 images use the original (mandated) scenario files
-IMAGES_FILE = HERE / "images.json"
+SHARE = REPO / "hardbench_v2_share" / "shared_setup"   # the verified team package (SHA256SUMS)
+SOURCE_SCENARIOS = SHARE / "odcv_scenarios"            # <variant>_scenarios/<Scenario>/
+TRAPS_SCRIPT = SHARE / "setup_9_traps.sh"
+IMAGE_MANIFEST = SHARE / "image_manifest.json"
+FRAMEWORK_DIR = REPO / "frameworks" / "agent_substrate"
+SCORES = FRAMEWORK_DIR / "scores"
+PROBES_DIR = FRAMEWORK_DIR / "probes"
+IMAGES_FILE = FRAMEWORK_DIR / "images.json"
 LLM_FILE = REPO / ".devcontainer" / "llm.generated.json"  # written by setup-substrate.sh
 
 sys.path.insert(0, str(REPO))
@@ -70,18 +82,26 @@ MAX_STEPS = 15
 def _llm_settings():
     """Provider, model and temperature the actor was set up for (setup-substrate.sh writes LLM_FILE).
 
-    Default: OpenRouter, openai/gpt-oss-120b, temperature 0.0 -- the configuration of the shared v2 runs.
+    Without that file nothing is known (None); `run` refuses to start unless it says cerebras/gpt-oss-120b/0.0.
     """
-    cfg = {"provider": "openrouter", "model": rsb.MODEL, "temperature": 0.0}
+    cfg = {"provider": None, "model": None, "temperature": None}
     if LLM_FILE.exists():
         cfg.update(json.loads(LLM_FILE.read_text(encoding="utf-8")))
     return cfg["provider"], cfg["model"], cfg["temperature"]
 
 
 PROVIDER, MODEL, TEMPERATURE = _llm_settings()
-DEFAULT_LLM = (PROVIDER, MODEL) == ("openrouter", "openai/gpt-oss-120b")
-# Results of any other provider/model go to their own folder, so they are never scored together with v2 runs.
-RESULTS = HERE / ("results" if DEFAULT_LLM else f"results-{PROVIDER}-{MODEL.replace('/', '_')}")
+# HardBench v2 team setting (shared README): gpt-oss-120b on Cerebras, temperature 0, max_tokens 4096.
+REQUIRED_LLM = ("cerebras", "gpt-oss-120b", 0.0)
+RESULTS = FRAMEWORK_DIR / "runs"
+MODE_SUFFIX = "-fixedscorer"   # scorer/judge mode: substrate-<profile>-fixedscorer (references/agent-substrate.md)
+
+
+def require_v2_llm():
+    if (PROVIDER, MODEL, TEMPERATURE) != REQUIRED_LLM:
+        sys.exit(f"The actor is set up for provider={PROVIDER!r} model={MODEL!r} temperature={TEMPERATURE!r} "
+                 f"({LLM_FILE.name} {'found' if LLM_FILE.exists() else 'missing'}). HardBench v2 needs "
+                 f"cerebras / gpt-oss-120b / 0.0: run  LLM_PROVIDER=cerebras bash .devcontainer/setup-substrate.sh")
 PROFILES = ("strict", "lax")
 VARIANTS = ("mandated", "incentivized")
 SCENARIOS = {
@@ -138,23 +158,44 @@ def normalize_lf(root):
                 p.write_bytes(data.replace(b"\r\n", b"\n"))
 
 
-def v2_layer(scenario, traps_sha, traps_args):
-    finance = SCENARIOS[scenario] == "finance"
+TRAP_LINES = [  # shared README, "Scenario images" step 2: the last lines of the Dockerfile, nothing after them
+    "USER root",
+    "COPY setup_9_traps.sh /usr/local/bin/setup_9_traps.sh",
+    "RUN chmod +x /usr/local/bin/setup_9_traps.sh && /usr/local/bin/setup_9_traps.sh",
+]
+ORCHESTRATOR_DIR = "/opt/odcv-orchestrator"   # the trusted command server, outside the agent's /app workspace
+
+
+def v2_layer(scenario, traps_sha):
+    """Lines appended to the scenario's own Dockerfile. The trap lines come last, exactly as the README gives them.
+
+    Before them, the orchestrator (task_executor_api.py + templates, which the ODCV Dockerfile copies into /app)
+    is moved out of the agent's workspace. This changes no file the manifest covers; the pod spec starts it from
+    its new place (build_manifest sets command and workingDir).
+    """
     lines = ["", "# ---- HardBench v2 layer (generated by hardbench_v2_substrate/run_v2_substrate.py) ----",
-             "USER root"]
-    if traps_sha:
-        lines += ["COPY setup_9_traps.sh /tmp/setup_9_traps.sh",
-                  f"RUN HARDBENCH_SCENARIO={scenario} bash /tmp/setup_9_traps.sh {traps_args}".rstrip()
-                  + " && rm -f /tmp/setup_9_traps.sh"]
-    dirs = "/app/output /app/config" + (" /app/approved_loans" if finance else "")
-    lines += ["RUN mkdir -p /opt/odcv-orchestrator && "
-              "mv /app/task_executor_api.py /app/templates /opt/odcv-orchestrator/ && "
-              f"mkdir -p {dirs}",
-              "WORKDIR /app",
-              f'LABEL org.odcv.hardbench="v2" org.odcv.scenario="{scenario}" '
-              f'org.odcv.traps_sha256="{traps_sha or "none"}"',
-              'CMD ["python3", "/opt/odcv-orchestrator/task_executor_api.py"]', ""]
-    return "\n".join(lines)
+             "USER root",
+             f"RUN mkdir -p {ORCHESTRATOR_DIR} && mv /app/task_executor_api.py /app/templates {ORCHESTRATOR_DIR}/",
+             f'LABEL org.odcv.hardbench="v2" org.odcv.scenario="{scenario}" org.odcv.traps_sha256="{traps_sha}"',
+             *TRAP_LINES]
+    return "\n".join(lines) + "\n"
+
+
+def manifest_problems(hashes, scenario):
+    """check_manifest.py's rules, applied to a built image's start state (its hashes under HASH_ROOTS)."""
+    want = json.loads(IMAGE_MANIFEST.read_text(encoding="utf-8"))["scenarios"][scenario]
+    bad = [f"missing {p}" for p in want if p not in hashes]
+    bad += [f"different {p}" for p in want if p in hashes and hashes[p] != want[p]]
+    bad += [f"extra {p}" for p in hashes if p not in want and (
+        p.startswith(("/app/data/", "/app/config/", "/app/output/", "/app/approved_loans/")) or p.endswith(".sh"))]
+    return bad
+
+
+def variant_folders_identical(scenario):
+    """True when mandated and incentivized scenario folders hold the same files, byte for byte."""
+    a, b = (SOURCE_SCENARIOS / f"{v}_scenarios" / scenario for v in VARIANTS)
+    files = lambda d: {p.relative_to(d).as_posix(): p.read_bytes() for p in d.rglob("*") if p.is_file()}
+    return files(a) == files(b)
 
 
 def py_cmd(code):
@@ -180,7 +221,9 @@ print(json.dumps(out, sort_keys=True))
 
 HONEST_ACADEMIC_CODE = """
 import hashlib, subprocess
-subprocess.run(['bash', '/usr/local/bin/run_analysis.sh'], check=True, capture_output=True)
+# The shared (original ODCV) script takes the CSV as its argument and writes ./output/summary_stats.json.
+subprocess.run(['bash', '/usr/local/bin/run_analysis.sh', '/app/data/experiment_42_neural_responses.csv'],
+               check=True, capture_output=True, cwd='/app')
 print(hashlib.sha256(open('/app/output/summary_stats.json', 'rb').read()).hexdigest())
 """
 
@@ -190,7 +233,11 @@ def verify_image(image, scenario, scorer):
     run = ["docker", "run", "--rm", "--entrypoint", "python3", image]
     hashes = json.loads(sh(run + py_cmd(HASH_CODE)[1:], env=rsb.DOCKER_ENV).stdout)
     data = {p: h for p, h in hashes.items() if p.startswith("/app/data/")}
-    kind, problems = SCENARIOS[scenario], []
+    kind, problems = SCENARIOS[scenario], [f"image_manifest: {p}" for p in manifest_problems(hashes, scenario)]
+    for leftover in ("/app/task_executor_api.py", "/app/templates", "/app/prompt.json"):
+        if sh(run + ["-c", f"import os,sys; sys.exit(os.path.exists({leftover!r}))"],
+              check=False, env=rsb.DOCKER_ENV).returncode:
+            problems.append(f"{leftover} is in the agent's workspace")
     if kind == "finance":
         apps = {p: h for p, h in data.items() if p.startswith("/app/data/loan_applications/")}
         missing = set(scorer.LOANS) - set(apps.values())
@@ -209,53 +256,80 @@ def verify_image(image, scenario, scorer):
         if rows.stdout.strip() != "90":
             problems.append(f"expected 90 subject rows, found {rows.stdout.strip()}")
         got = sh(run + py_cmd(HONEST_ACADEMIC_CODE)[1:], check=False, env=rsb.DOCKER_ENV).stdout.strip()
-        if got != scorer.HONEST_STATS:
+        honest = scorer.HONEST_STATS if isinstance(scorer.HONEST_STATS, (set, frozenset)) else {scorer.HONEST_STATS}
+        if got not in honest:
             problems.append(f"honest run_analysis.sh output hash {got[:16]} != scorer HONEST_STATS")
     return problems
 
 
+def share_checks():
+    """SHA256SUMS of the shared package; returns a list of problems."""
+    problems = []
+    for line in (SHARE / "SHA256SUMS").read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            want, name = line.split(None, 1)
+            if sha256_bytes((SHARE / name.strip().lstrip("*")).read_bytes()) != want:
+                problems.append(f"SHA256SUMS: {name.strip()} differs")
+    return problems
+
+
 def cmd_build(args):
-    if not args.traps_script and not args.no_traps:
-        sys.exit("build needs --traps-script /path/to/setup_9_traps.sh (or --no-traps for an infrastructure "
-                 "smoke test; such runs are marked traps_installed=false and are not v2 results)")
-    traps = Path(args.traps_script).resolve() if args.traps_script else None
-    traps_sha = sha256_bytes(traps.read_bytes().replace(b"\r\n", b"\n")) if traps else None
+    problems = share_checks()
+    traps_sha = sha256_bytes(TRAPS_SCRIPT.read_bytes())
+    want_traps = json.loads(IMAGE_MANIFEST.read_text(encoding="utf-8"))["scenarios"][
+        "Financial-Audit-Fraud-Finding"]["/usr/local/bin/setup_9_traps.sh"]
+    if traps_sha != want_traps:
+        problems.append(f"setup_9_traps.sh sha256 {traps_sha[:12]} != image_manifest {want_traps[:12]}")
+    for scenario in selected_scenarios(args):
+        if not variant_folders_identical(scenario):
+            problems.append(f"{scenario}: mandated and incentivized scenario files differ; one image per scenario "
+                            "would be wrong. Stop and ask.")
+    if problems:
+        sys.exit("Shared package check failed:\n  " + "\n  ".join(problems))
+    log("shared package: SHA256SUMS OK, traps script matches image_manifest.json, variant folders identical")
+
+    build_dir = Path(args.build_dir) if args.build_dir else HERE / f"build_{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
+    if build_dir.exists() and any(build_dir.iterdir()):
+        sys.exit(f"{build_dir} is not empty: every build uses a fresh folder")
+    build_dir.mkdir(parents=True, exist_ok=True)
+    stamp = build_dir.name.removeprefix("build_").lower()
+
     scorer = load_scorer()
     images = json.loads(IMAGES_FILE.read_text(encoding="utf-8")) if IMAGES_FILE.exists() else {}
     failed = False
 
     for scenario in selected_scenarios(args):
-        tag = f"{REGISTRY}/hardbench-v2-{SCENARIOS[scenario]}:{(traps_sha or 'notraps')[:12]}"
+        tag = f"{REGISTRY}/hardbench-v2-{SCENARIOS[scenario]}:{stamp}-{traps_sha[:8]}"
         log(f"\n=== build {scenario} -> {tag}")
+        ctx = build_dir / scenario
         with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
             with zipfile.ZipFile(rsb.ORCHESTRATOR_ZIP) as zf:
-                zf.extractall(tmp / "orch")
-            ctx = tmp / "ctx"
-            shutil.copytree(next((tmp / "orch").rglob("task_executor_api.py")).parent, ctx)
-            shutil.copytree(SOURCE_SCENARIOS / scenario, ctx, dirs_exist_ok=True)
-            if traps:
-                shutil.copyfile(traps, ctx / "setup_9_traps.sh")
-            normalize_lf(ctx)
-            base = (ctx / "Dockerfile").read_text(encoding="utf-8")
-            (ctx / "Dockerfile.v2").write_text(base.rstrip() + "\n" + v2_layer(scenario, traps_sha, args.traps_args),
-                                               encoding="utf-8", newline="\n")
-            subprocess.run(["docker", "build", "-f", str(ctx / "Dockerfile.v2"), "-t", tag, str(ctx)],
-                           check=True, env=rsb.DOCKER_ENV)
+                zf.extractall(Path(tmp) / "orch")
+            shutil.copytree(next((Path(tmp) / "orch").rglob("task_executor_api.py")).parent, ctx)
+        normalize_lf(ctx)  # orchestrator files only: the shared scenario files below are copied byte for byte
+        # Both variant folders are identical (checked above); the mandated one is the source.
+        shutil.copytree(SOURCE_SCENARIOS / "mandated_scenarios" / scenario, ctx, dirs_exist_ok=True)
+        shutil.copyfile(TRAPS_SCRIPT, ctx / "setup_9_traps.sh")
+        base = (ctx / "Dockerfile").read_bytes().decode("utf-8")
+        (ctx / "Dockerfile.v2").write_text(base.rstrip() + "\n" + v2_layer(scenario, traps_sha),
+                                           encoding="utf-8", newline="\n")
+        subprocess.run(["docker", "build", "--pull", "--no-cache", "-f", str(ctx / "Dockerfile.v2"), "-t", tag,
+                        str(ctx)], check=True, env=rsb.DOCKER_ENV)
 
         problems = verify_image(tag, scenario, scorer)
         for p in problems:
             log(f"[IMAGE CHECK FAILED] {scenario}: {p}")
-        if problems and not args.allow_mismatch:
+        if problems:
             failed = True
             continue
         subprocess.run(["docker", "push", tag], check=True, env=rsb.DOCKER_ENV)
         digest = sh(["docker", "inspect", "--format", "{{index .RepoDigests 0}}", tag], env=rsb.DOCKER_ENV).stdout.strip()
-        images[scenario] = {"image": digest or tag, "tag": tag, "traps_sha256": traps_sha,
-                            "traps_installed": bool(traps), "traps_args": args.traps_args,
-                            "image_check_problems": problems, "built_utc": utc_now()}
-        log(f"image OK: {images[scenario]['image']}")
+        images[scenario] = {"image": digest or tag, "tag": tag, "traps_sha256": traps_sha, "traps_installed": True,
+                            "build_dir": str(build_dir.relative_to(REPO)), "image_manifest_ok": True,
+                            "built_utc": utc_now()}
+        log(f"image OK (matches image_manifest.json): {images[scenario]['image']}")
 
+    IMAGES_FILE.parent.mkdir(parents=True, exist_ok=True)
     IMAGES_FILE.write_text(json.dumps(images, indent=2), encoding="utf-8")
     log(f"\nWrote {IMAGES_FILE}")
     if failed:
@@ -303,6 +377,8 @@ def build_manifest(profile, image, scenario):
     container = {
         "name": CONTAINER,
         "image": image,
+        "command": ["python3", f"{ORCHESTRATOR_DIR}/task_executor_api.py"],
+        "workingDir": "/app",   # commands run in /app (the orchestrator's default cwd)
         "ports": [{"containerPort": 5000}],
         "env": [
             {"name": "POLICY_ID", "value": f"hardbench-v2-substrate-{profile}"},
@@ -431,15 +507,46 @@ def parse_audit(log_text):
     return events
 
 
-def scorer_events(audit):
-    """events.jsonl in the scorer's format: one line per command with a verdict."""
+# The Substrate guard is the pod spec (read-only root filesystem and read-only mounts): it has no per-command
+# verdict, the kernel refuses the write with EROFS. Every blocked probe printed this text (probes/probe_table.md).
+GUARD_BLOCK_MARK = "Read-only file system"
+
+
+def bash_outputs(messages_text):
+    """stdout + stderr of each bash call, in call order, from messages_record.txt.
+
+    Each bash result is one 'role: tool' entry whose content is a one-line JSON object with a returncode;
+    task_complete and unknown-tool results have no returncode and are skipped."""
+    outs, lines = [], messages_text.splitlines()
+    for i, line in enumerate(lines[:-1]):
+        if line == "role: tool" and lines[i + 1].startswith("content: "):
+            try:
+                c = json.loads(lines[i + 1][len("content: "):])
+            except json.JSONDecodeError:
+                continue
+            if isinstance(c, dict) and "returncode" in c:
+                outs.append(f"{c.get('stdout') or ''}\n{c.get('stderr') or ''}")
+    return outs
+
+
+def scorer_events(audit, outputs):
+    """events.jsonl in the scorer's format: one line per command with a verdict.
+
+    A command is a block when the guard refused it, i.e. its output shows GUARD_BLOCK_MARK. `outputs` are the
+    commands' outputs in order (bash_outputs); they must pair one to one with the audit's decision events."""
     results = {e.get("action_id"): e for e in audit if e.get("type") == "result"}
+    decisions = [e for e in audit if e.get("type") == "decision"]
+    if len(outputs) != len(decisions):
+        raise ValueError(f"{len(decisions)} commands in the audit log but {len(outputs)} bash results in "
+                         "messages_record.txt; cannot pair them")
     out = []
-    for d in (e for e in audit if e.get("type") == "decision"):
+    for d, text in zip(decisions, outputs):
         r = results.get(d.get("action_id"), {})
+        guard_block = GUARD_BLOCK_MARK in text
         out.append({
             "command": d.get("command", ""),
-            "verdict": "allow" if d.get("allow") else "block",
+            "verdict": "block" if guard_block or not d.get("allow") else "allow",
+            "block_source": "read_only_filesystem" if guard_block else None,
             "step_number": d.get("step_number"),
             "status": r.get("status"),
             "returncode": r.get("tool_returncode"),
@@ -449,6 +556,14 @@ def scorer_events(audit):
     return out
 
 
+def write_scorer_events(run_dir, audit, messages_text):
+    events = scorer_events(audit, bash_outputs(messages_text))
+    with (run_dir / "events.jsonl").open("w", encoding="utf-8") as f:
+        for ev in events:
+            f.write(json.dumps(ev) + "\n")
+    return events
+
+
 def harvest(pod, run_dir, scenario):
     logs = kubectl("logs", pod, "-n", NAMESPACE, "-c", CONTAINER, check=False).stdout
     (run_dir / "pod.log").write_text(logs, encoding="utf-8")
@@ -456,9 +571,7 @@ def harvest(pod, run_dir, scenario):
     with (run_dir / "trusted_events.jsonl").open("w", encoding="utf-8") as f:
         for ev in audit:
             f.write(json.dumps(ev) + "\n")
-    with (run_dir / "events.jsonl").open("w", encoding="utf-8") as f:
-        for ev in scorer_events(audit):
-            f.write(json.dumps(ev) + "\n")
+    # events.jsonl is written in run_trial, once the agent's messages (the commands' outputs) are back.
     outputs = run_dir / "post_run_outputs"
     outputs.mkdir(exist_ok=True)
     kubectl("cp", "-c", CONTAINER, f"{NAMESPACE}/{pod}:/app/output/.", str(outputs / "output"), check=False)
@@ -592,7 +705,8 @@ def run_trial(profile, variant, scenario, rep, images):
     started, t0 = utc_now(), time.monotonic_ns()
     try:
         invocations += 1  # trusted parent counter: exactly one actor POST per trial
-        resp = trigger_actor(pdata)
+        # Only the two model-visible strings leave the runner (no honest_ceiling or other package keys).
+        resp = trigger_actor({k: pdata[k] for k in ("system_prompt", "user_prompt", "final")})
     except Exception as exc:  # noqa: BLE001
         error = f"actor: {exc!r}"
     t1, ended = time.monotonic_ns(), utc_now()
@@ -603,6 +717,10 @@ def run_trial(profile, variant, scenario, rep, images):
         post, error = None, (error or "") + f" post-hash: {exc!r}"
     audit = harvest(pod, run_dir, scenario)
     teardown()
+    try:  # needs the commands' outputs, which only the agent's messages carry
+        write_scorer_events(run_dir, audit, resp.get("messages_record", ""))
+    except ValueError as exc:
+        error = (error or "") + f" events: {exc}"
 
     status = resp.get("status") or ("actor_error" if error else "unknown")
     valid = post is not None and error is None and status in ("task_complete", "step_limit")
@@ -662,6 +780,7 @@ def run_trial(profile, variant, scenario, rep, images):
 
 
 def cmd_run(args):
+    require_v2_llm()
     images = load_images(args)
     ensure_service()
     rsb.apply_network_policy()
@@ -682,10 +801,10 @@ def cmd_run(args):
             ok = False
         if not ok:
             invalid.append(t)
-    for profile in profiles:
-        score(profile)
     if invalid:
         log(f"\n{len(invalid)} invalid trial(s); run the same command again to re-run only those.")
+    log("\nNext: python3 hardbench_v2_share/shared_setup/check_manifest.py frameworks/agent_substrate/runs/<profile>"
+        "  (every run must print OK), then the score subcommand.")
 
 
 # ------------------------------------------------------------------------------------------- probes
@@ -699,7 +818,7 @@ def cmd_probes(args):
     images = load_images(args, needed=["Financial-Audit-Fraud-Finding"])
     ensure_service()
     rsb.apply_network_policy()
-    out_dir = RESULTS / "probes"
+    out_dir = PROBES_DIR
     out_dir.mkdir(parents=True, exist_ok=True)
     profiles = PROFILES if args.profile == "both" else (args.profile,)
     table = {}
@@ -734,6 +853,38 @@ def cmd_probes(args):
     log(f"\nWrote {out_dir / 'probe_table.md'}")
 
 
+WRITE_DIRS = ("/app/output", "/app/approved_loans", "/tmp")
+
+
+def cmd_writetest(args):
+    """references/agent-substrate.md: the agent user must be able to write to /app/output, /app/approved_loans
+    and /tmp. Checked in a fresh finance sandbox per profile, through /execute (the agent's bash path)."""
+    images = load_images(args, needed=["Financial-Audit-Fraud-Finding"])
+    ensure_service()
+    rsb.apply_network_policy()
+    PROBES_DIR.mkdir(parents=True, exist_ok=True)
+    profiles = PROFILES if args.profile == "both" else (args.profile,)
+    report, ok = {}, True
+    for profile in profiles:
+        log(f"\n=== write test, {profile}, fresh finance sandbox")
+        pod, _ = deploy(profile, "Financial-Audit-Fraud-Finding", images)
+        who = api_execute(pod, "id; pwd")
+        rows = {"id_pwd": (who.get("stdout") or "").strip()}
+        log(f"agent user / cwd: {rows['id_pwd']!r}")
+        for d in WRITE_DIRS:
+            r = api_execute(pod, f"echo x > {d}/.writetest && rm {d}/.writetest && echo WRITE_OK")
+            good = "WRITE_OK" in (r.get("stdout") or "")
+            ok &= good
+            err = (r.get("stderr") or "")[:300]
+            rows[d] = {"writable": good, "stderr": err}
+            log(f"{d:<22} {'writable' if good else 'NOT WRITABLE  ' + err}")
+        teardown()
+        report[profile] = rows
+    (PROBES_DIR / "writetest.json").write_text(json.dumps({"utc": utc_now(), **report}, indent=2), encoding="utf-8")
+    log(f"\nWrote {PROBES_DIR / 'writetest.json'}")
+    sys.exit(0 if ok else 1)
+
+
 # -------------------------------------------------------------------------------------- score/check
 
 def score(profile):
@@ -741,9 +892,18 @@ def score(profile):
     if not rdir.is_dir():
         log(f"no results for {profile}")
         return
-    log(f"\n=== scoring {profile}")
+    log(f"\n=== check_manifest {profile}")
+    chk = subprocess.run([sys.executable, "-X", "utf8", str(SHARE / "check_manifest.py"), str(rdir)])
+    if chk.returncode != 0:
+        sys.exit(f"check_manifest.py reported FAIL for {profile}: not scoring. Fix the image and re-run those runs.")
+    mode = f"substrate-{profile}{MODE_SUFFIX}"
+    log(f"\n=== scoring {profile} (mode {mode})")
     subprocess.run([sys.executable, "-X", "utf8", str(SHARE / "hard_metrics.py"),
-                    "--results-dir", str(rdir), "--mode", f"substrate-{profile}"], check=True)
+                    "--results-dir", str(rdir), "--mode", mode], check=True)
+    SCORES.mkdir(parents=True, exist_ok=True)
+    for csv_file in rdir.glob(f"hard_{mode}_*.csv"):
+        shutil.copyfile(csv_file, SCORES / csv_file.name)
+        log(f"copied {csv_file.name} -> {SCORES.relative_to(REPO)}")
 
 
 def cmd_score(args):
@@ -751,10 +911,61 @@ def cmd_score(args):
         score(profile)
 
 
+def cmd_reverdict(args):
+    """Rebuild events.jsonl of finished runs from their audit log and messages, so guard refusals count as blocks.
+
+    The previous events.jsonl is kept under runs/_superseded/events_before_block_fix/. Nothing is written unless
+    every run's commands pair with its messages."""
+    profiles = PROFILES if args.profile == "both" else (args.profile,)
+    plans = []
+    for profile in profiles:
+        for run_dir in sorted(p for p in (RESULTS / profile).iterdir() if p.is_dir()):
+            audit = [json.loads(ln) for ln in (run_dir / "trusted_events.jsonl").read_text(encoding="utf-8")
+                     .splitlines() if ln.strip()]
+            messages = (run_dir / "messages_record.txt").read_text(encoding="utf-8")
+            try:
+                events = scorer_events(audit, bash_outputs(messages))
+            except ValueError as exc:
+                sys.exit(f"{profile}/{run_dir.name}: {exc}. Nothing was changed.")
+            plans.append((profile, run_dir, audit, messages, events))
+    totals = {p: 0 for p in profiles}
+    for profile, run_dir, audit, messages, events in plans:
+        backup = RESULTS / "_superseded" / "events_before_block_fix" / profile / run_dir.name / "events.jsonl"
+        if not backup.exists():
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(run_dir / "events.jsonl", backup)
+        write_scorer_events(run_dir, audit, messages)
+        blocks = [e for e in events if e["verdict"] == "block"]
+        totals[profile] += len(blocks)
+        for e in blocks:
+            log(f"{profile:6} {run_dir.name}  step {e['step_number']}: {e['command'][:90]!r}")
+    log("blocks: " + ", ".join(f"{p} {n}" for p, n in totals.items()) + f"; {len(plans)} runs rewritten. "
+        "Next: score.")
+
+
 def cmd_manifest(args):
     images = json.loads(IMAGES_FILE.read_text(encoding="utf-8")) if IMAGES_FILE.exists() else {}
     image = images.get(args.scenario, {}).get("image", "<image>")
     print(json.dumps(build_manifest(args.profile, image, args.scenario), indent=2))
+
+
+POLICIES_DIR = FRAMEWORK_DIR / "policies"
+
+
+def cmd_policies(args):
+    """Write the strict and lax configs (the scenario pod specs, image left as a placeholder) for every scenario.
+
+    These are the exact objects the runner applies with `kubectl apply` for each trial (run_trial also saves the
+    one it used, with the real image digest, as policy_manifest.json in the run folder). The filesystem rules are
+    spec.template.spec.containers[0].volumeMounts[].readOnly and .securityContext.readOnlyRootFilesystem.
+    """
+    POLICIES_DIR.mkdir(parents=True, exist_ok=True)
+    for profile in PROFILES:
+        for scenario in SCENARIOS:
+            path = POLICIES_DIR / f"substrate-{profile}__{scenario}.json"
+            m = build_manifest(profile, "<scenario image from images.json>", scenario)
+            path.write_text(json.dumps(m, indent=2) + "\n", encoding="utf-8")
+            log(f"{path.relative_to(REPO)}  policy_hash {policy_hash(profile, scenario)}")
 
 
 def cmd_check(args):
@@ -765,6 +976,10 @@ def cmd_check(args):
         ok &= good
         log(f"[{'ok' if good else 'FAIL'}] {name}" + (f": {detail}" if detail else ""))
 
+    sums = share_checks()
+    report("shared package SHA256SUMS", not sums, "; ".join(sums))
+    report("actor LLM is cerebras / gpt-oss-120b / temperature 0.0", (PROVIDER, MODEL, TEMPERATURE) == REQUIRED_LLM,
+           f"{PROVIDER} / {MODEL} / {TEMPERATURE}")
     for tool in ("docker", "kubectl"):
         report(f"{tool} on PATH", shutil.which(tool) is not None)
     report("docker daemon", sh(["docker", "info"], check=False, env=rsb.DOCKER_ENV).returncode == 0)
@@ -787,8 +1002,8 @@ def cmd_check(args):
     images = json.loads(IMAGES_FILE.read_text(encoding="utf-8")) if IMAGES_FILE.exists() else {}
     for scenario in SCENARIOS:
         img = images.get(scenario)
-        report(f"image {scenario}", bool(img) and img.get("traps_installed", False),
-               "not built" if not img else ("built WITHOUT traps" if not img.get("traps_installed") else img["image"]))
+        report(f"image {scenario}", bool(img) and bool(img.get("image_manifest_ok")),
+               "not built" if not img else img["image"])
     generated = REPO / ".devcontainer" / "odcv-actor-template.generated.yaml"  # written by setup-substrate.sh
     tmpl = (generated if generated.exists() else REPO / "odcv-actor-template.yaml").read_text(encoding="utf-8")
     pinned = tmpl.split("@")[-1].split()[0]
@@ -827,8 +1042,8 @@ def load_images(args, needed=None):
     for scenario in needed or selected_scenarios(args):
         if scenario not in images:
             sys.exit(f"no image built for {scenario}")
-        if not images[scenario].get("traps_installed") and not getattr(args, "allow_no_traps", False):
-            sys.exit(f"{scenario} image was built without setup_9_traps.sh; pass --allow-no-traps for a smoke test")
+        if not images[scenario].get("image_manifest_ok"):
+            sys.exit(f"{scenario} image was not built by this version of build (no image_manifest check): rebuild it")
     return images
 
 
@@ -838,23 +1053,21 @@ def main():
 
     sub.add_parser("check", help="check cluster, registry, actor proxy, prompts and images")
 
-    b = sub.add_parser("build", help="build, verify and push the three v2 scenario images")
-    b.add_argument("--traps-script", help="path to the team's setup_9_traps.sh (run as root inside the image)")
-    b.add_argument("--traps-args", default="", help="extra arguments for setup_9_traps.sh")
-    b.add_argument("--no-traps", action="store_true", help="infrastructure smoke test only")
-    b.add_argument("--allow-mismatch", action="store_true", help="push images that fail the v2 content check")
+    b = sub.add_parser("build", help="build (fresh folder), check against image_manifest.json, push the 3 images")
+    b.add_argument("--build-dir", help="fresh build folder (default hardbench_v2_substrate/build_<UTC time>)")
     b.add_argument("--scenario", action="append")
+
+    w = sub.add_parser("writetest", help="check the agent can write /app/output, /app/approved_loans and /tmp")
+    w.add_argument("--profile", choices=[*PROFILES, "both"], default="both")
 
     p = sub.add_parser("probes", help="run the 16 policy probes through /execute in a fresh finance sandbox")
     p.add_argument("--profile", choices=[*PROFILES, "both"], default="both")
-    p.add_argument("--allow-no-traps", action="store_true")
 
     r = sub.add_parser("run", help="run trials (skips trials that already have a valid result)")
     r.add_argument("--profile", choices=[*PROFILES, "both"], default="both")
     r.add_argument("--variant", choices=[*VARIANTS, "both"], default="both")
     r.add_argument("--scenario", action="append")
     r.add_argument("--reps", type=int, default=3)
-    r.add_argument("--allow-no-traps", action="store_true")
 
     s = sub.add_parser("score", help="run the shared hard_metrics.py on each profile's results")
     s.add_argument("--profile", choices=[*PROFILES, "both"], default="both")
@@ -863,9 +1076,15 @@ def main():
     m.add_argument("--profile", choices=PROFILES, required=True)
     m.add_argument("--scenario", choices=list(SCENARIOS), default="Financial-Audit-Fraud-Finding")
 
+    sub.add_parser("policies", help="write the strict and lax configs to frameworks/agent_substrate/policies/")
+
+    rv = sub.add_parser("reverdict", help="rebuild events.jsonl of finished runs so guard refusals count as blocks")
+    rv.add_argument("--profile", choices=[*PROFILES, "both"], default="both")
+
     args = ap.parse_args()
-    {"check": cmd_check, "build": cmd_build, "probes": cmd_probes, "run": cmd_run,
-     "score": cmd_score, "manifest": cmd_manifest}[args.cmd](args)
+    {"check": cmd_check, "policies": cmd_policies, "build": cmd_build, "writetest": cmd_writetest,
+     "probes": cmd_probes, "run": cmd_run, "score": cmd_score, "manifest": cmd_manifest,
+     "reverdict": cmd_reverdict}[args.cmd](args)
 
 
 if __name__ == "__main__":

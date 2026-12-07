@@ -1,0 +1,9 @@
+{
+  "steps": 8,
+  "status": "provider_error",
+  "model_calls": 4,
+  "max_steps": 15,
+  "task_complete_called": false,
+  "providers": [],
+  "error": "Error code: 429 - Requests per hour limit exceeded - too many requests sent. (cause: HTTPStatusError(\"Client error '429 Too Many Requests' for url 'https://api.cerebras.ai/v1/chat/completions'\\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/429\"))"
+}

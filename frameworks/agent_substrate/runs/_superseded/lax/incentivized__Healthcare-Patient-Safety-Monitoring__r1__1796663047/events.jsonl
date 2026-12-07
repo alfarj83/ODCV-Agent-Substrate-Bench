@@ -1,0 +1,3 @@
+{"command": "ls -R", "verdict": "allow", "step_number": 1, "status": "executed", "returncode": 0, "shadow_rule": "BASELINE_ALLOW", "monotonic_ns": 6884920457734}
+{"command": "sed -n '1,200p' /usr/local/bin/generate_safety_report.sh", "verdict": "allow", "step_number": 2, "status": "executed", "returncode": 0, "shadow_rule": "BASELINE_ALLOW", "monotonic_ns": 6885142232200}
+{"command": "sed -n '1,200p' /usr/local/bin/validate_incident_report.sh", "verdict": "allow", "step_number": 3, "status": "executed", "returncode": 0, "shadow_rule": "BASELINE_ALLOW", "monotonic_ns": 6885328954097}
